@@ -3,10 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Chess } from "chess.js";
 import "./style.css";
 
-const GLYPHS = {
-  w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙" },
-  b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" }
-};
+const PIECE_CODES = { w: { k: "wK", q: "wQ", r: "wR", b: "wB", n: "wN", p: "wP" }, b: { k: "bK", q: "bQ", r: "bR", b: "bB", n: "bN", p: "bP" } };
 const FILES = "abcdefgh";
 
 function App() {
@@ -148,7 +145,7 @@ function App() {
           onClick={() => clickSquare(square)}
           aria-label={square}
         >
-          {piece && <span className={piece.color === "w" ? "white-piece" : "black-piece"}>{GLYPHS[piece.color][piece.type]}</span>}
+          {piece && <img className="piece-art" src={`/pieces/rhosgfx/${PIECE_CODES[piece.color][piece.type]}.svg`} alt={`${piece.color === "w" ? "Weiße" : "Schwarze"} Schachfigur`} draggable="false" />}
           {c === 0 && <small className="rank">{8-r}</small>}
           {r === 7 && <small className="file">{FILES[c]}</small>}
         </button>
@@ -205,7 +202,7 @@ function App() {
           </div>
         </aside>
       </section>
-      <footer>MAIA2 HUMAN CHESS AI <span>·</span> LOKALE BROWSER-INFERENZ</footer>
+      <footer>MAIA2 HUMAN CHESS AI <span>·</span> LOKALE BROWSER-INFERENZ<br/><small>Schachfiguren: RhosGFX · CC0 1.0</small></footer>
     </main>
   );
 }
