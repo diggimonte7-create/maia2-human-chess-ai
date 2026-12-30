@@ -457,7 +457,34 @@ function App() {
               </div>
             </div>
             <div className="board-frame">
-              <div className={"board" + (boardFlipped ? " is-flipped" : "")}>{board}</div>
+              <div className="board-stage">
+                <div className={"board" + (boardFlipped ? " is-flipped" : "")}>{board}</div>
+                {highlightedMove && (() => {
+                  const fileIndex = (square) => FILES.indexOf(square[0]);
+                  const point = (square) => ({
+                    x: (fileIndex(square) + (boardFlipped ? 0 : 0)),
+                    y: 0,
+                  });
+                  const fromFile = fileIndex(highlightedMove.uci.slice(0, 2));
+                  const fromRank = Number(highlightedMove.uci[1]);
+                  const toFile = fileIndex(highlightedMove.uci.slice(2, 4));
+                  const toRank = Number(highlightedMove.uci[3]);
+                  const x1 = ((boardFlipped ? 7 - fromFile : fromFile) + 0.5) * 100;
+                  const y1 = ((boardFlipped ? fromRank - 1 : 8 - fromRank) + 0.5) * 100;
+                  const x2 = ((boardFlipped ? 7 - toFile : toFile) + 0.5) * 100;
+                  const y2 = ((boardFlipped ? toRank - 1 : 8 - toRank) + 0.5) * 100;
+                  return (
+                    <svg className="move-arrow" viewBox="0 0 800 800" aria-label={`Maia2 empfiehlt ${highlightedMove.uci.slice(0, 2)} nach ${highlightedMove.uci.slice(2, 4)}`}>
+                      <defs>
+                        <marker id="maia-arrowhead" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto" markerUnits="strokeWidth">
+                          <path d="M0,0 L7,3.5 L0,7 Z" fill="#0878f9" stroke="#eaf4ff" strokeWidth="0.7" />
+                        </marker>
+                      </defs>
+                      <line x1={x1} y1={y1} x2={x2} y2={y2} />
+                    </svg>
+                  );
+                })()}
+              </div>
             </div>
 
             <div className="board-tools">
@@ -538,7 +565,7 @@ function App() {
                     <span className="move-rank">1</span>
                     <span className="move-notation">
                       <strong>{visibleSuggestions[0].san}</strong>
-                      <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)}</small>
+                      <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)} · Pfeil auf dem Brett</small>
                     </span>
                     <span className="move-probability">{(visibleSuggestions[0].p * 100).toFixed(1)}<small>%</small></span>
                   </div>
