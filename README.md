@@ -4,7 +4,9 @@ A browser-based chess app using the Maia-2 rapid ONNX model. Maia2 inference run
 
 ## Features
 - Manual analysis mode: enter legal moves for both White and Black, using click-to-move or drag-and-drop.
-- Maia2 automatically calculates exactly one suggested reply after the initial position and after every move.
+- Maia2 proposes up to six high-probability human-style candidates after each move; Stockfish 19 checks the shortlist and can add one low-weight engine-discovered idea before one candidate is selected.
+- Among candidates whose shallow engine scores remain within an Elo-dependent tolerance, the final move is sampled using Maia2's probability distribution rather than always selecting Stockfish's top move. The additional Stockfish idea has a small prior weight and becomes preferred when the evaluated Maia2 candidates are materially worse.
+- If the candidate check is unavailable or incomplete, the app safely falls back to Maia2's highest-ranked move and does not label the shortlist as engine-verified.
 - The suggestion stays hidden while Maia2 is calculating; accept it or ignore it and enter another move yourself.
 - Flip the board to play from either side's perspective.
 - Adjust the model Elo input from 1000 to 2200.
@@ -12,7 +14,7 @@ A browser-based chess app using the Maia-2 rapid ONNX model. Maia2 inference run
 - Move history, one-ply undo, new game, PGN import and export.
 - Responsive blue interface with the existing Sahne Staunton SVG pieces (MIT-0).
 - Import 2D chess screenshots in-browser with `@scoriiu/fenshot`; recognition stays on the device and reports low-confidence reads instead of silently importing them.
-- Stockfish 19 lite single-threaded WASM evaluation with a large score display; engine analysis runs locally in a separate worker.
+- Stockfish 19 lite single-threaded WASM evaluation with a large score display; the candidate filter uses a second worker so position display and candidate analysis do not share UCI state.
 - Best-effort browser cache for the model so repeat visits do not need to download it again.
 
 ## Model details
@@ -20,7 +22,9 @@ The app loads `public/models/maia2-rapid.fp16.onnx` (about 42.5 MB) with ONNX Ru
 
 Maia2 returns a probability distribution over legal moves for its Elo conditioning categories. Elo settings are mapped to 11 categories: below 1100 maps to category 0, each 100 Elo from 1100 to 2000 maps to categories 1–10, and 2000+ maps to category 10. Consequently, the slider is a conditioning input, not a calibrated promise of playing strength.
 
-The style presets lightly rerank Maia2's move distribution using transparent chess-motif weights. They are not independent chess engines, and the probabilities shown are Maia2's original policy probabilities, not an objective evaluation of the position.
+The style presets lightly rerank Maia2's move distribution using transparent chess-motif weights. They are not independent chess engines, and the displayed probability is Maia2's policy probability, not an objective evaluation of the position.
+
+The tactical candidate check is intentionally a shallow guardrail: it checks up to six Maia2 candidates at Stockfish depth 8, then keeps candidates within a provisional Elo-dependent centipawn tolerance (about 1.30 pawns at 1000 Elo down to 0.60 pawns at 2200 Elo). These thresholds are heuristics, not calibrated playing-strength guarantees. A shallow search cannot prove that a move is tactically sound or replace deeper analysis; it mainly helps catch obvious one-line blunders while preserving Maia2's human move distribution.
 
 ## Development
 Hosted use does not require local setup. For optional local development:

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Chess } from "chess.js";
+import { chooseSafeMaiaCandidate, parseStockfishPv, parseStockfishScore } from "./candidate-policy.js";
 import { createRecognizer, resolveOrientation, placementToFen } from "@scoriiu/fenshot";
 import "./style.css";
 
@@ -29,6 +30,10 @@ function App() {
   const workerRef = useRef(null);
   const stockfishRef = useRef(null);
   const engineReadyRef = useRef(false);
+  const candidateEngineRef = useRef(null);
+  const candidateEngineReadyRef = useRef(false);
+  const candidateEngineInitRef = useRef(null);
+  const candidateSearchRef = useRef(null);
   const gameRef = useRef(game);
   gameRef.current = game;
   const recognizerRef = useRef(null);
@@ -73,12 +78,12 @@ function App() {
       if (data.requestId && data.requestId !== requestIdRef.current) return;
 
       if (data.type === "suggestions") {
-        setSuggestions(data.suggestions || []);
+        const candidates = data.suggestions || [];
         setSuggestedFen(data.fen);
-        setActiveSuggestion(data.suggestions?.[0] || null);
-        setLastThink({ ms: data.elapsedMs, bucket: data.eloCategory });
-        setBusy(false);
-        setStatus("Vorschlag fertig. Du kannst ihn übernehmen oder selbst einen anderen Zug spielen.");
+        setStatus("Maia2 liefert Kandidaten; Stockfish prüft sie und sucht zusätzlich nach einer eigenen taktischen Idee …");
+        checkMaiaCandidates(data.fen, candidates)
+          .then((scores) => finalizeMaiaSuggestion(data, scores?.candidates || candidates, scores))
+          .catch(() => finalizeMaiaSuggestion(data, candidates, null));
         return;
       }
 
@@ -130,7 +135,12 @@ function App() {
     engine.onerror = (event) => setEngineStatus("Stockfish-Fehler: " + (event?.message || "Engine-Datei oder WASM konnte nicht geladen werden"));
     engine.onmessageerror = () => setEngineStatus("Stockfish hat eine ungültige Nachricht gesendet");
     engine.postMessage("uci");
-    return () => { engine.terminate(); stockfishRef.current = null; engineReadyRef.current = false; };
+    return () => {
+      disposeCandidateEngine();
+      engine.terminate();
+      stockfishRef.current = null;
+      engineReadyRef.current = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -306,8 +316,293 @@ function App() {
     engine.postMessage("go depth 13");
   }
 
+  function ensureCandidateEngine() {
+    if (candidateEngineReadyRef.current && candidateEngineRef.current) {
+      return Promise.resolve(candidateEngineRef.current);
+    }
+    if (candidateEngineInitRef.current) return candidateEngineInitRef.current;
+
+    let engine = null;
+    const initialization = new Promise((resolve, reject) => {
+      try {
+        engine = new Worker("/stockfish/stockfish-19-lite-single.js");
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      candidateEngineRef.current = engine;
+      let ready = false;
+      const readyTimer = setTimeout(() => {
+        if (!ready) reject(new Error("Stockfish-Kandidatenprüfung wurde nicht rechtzeitig bereit."));
+      }, 10000);
+
+      engine.onmessage = ({ data }) => {
+        const line = String(data ?? "").trim();
+        if (line === "uciok") {
+          engine.postMessage("setoption name Threads value 1");
+          engine.postMessage("setoption name Hash value 32");
+          engine.postMessage("isready");
+          return;
+        }
+        if (line === "readyok") {
+          ready = true;
+          candidateEngineReadyRef.current = true;
+          clearTimeout(readyTimer);
+          resolve(engine);
+          return;
+        }
+
+        const pending = candidateSearchRef.current;
+        if (!pending) return;
+        if (line.startsWith("info ")) {
+          if (pending.phase === "root") {
+            const pv = parseStockfishPv(line);
+            if (pv && (!pending.rootCandidate || pv.depth >= pending.rootCandidate.depth)) {
+              pending.rootCandidate = pv;
+            }
+            return;
+          }
+          const score = parseStockfishScore(line);
+          if (score) {
+            pending.lastScoreCp = score.scoreCp;
+            pending.lastDepth = score.depth;
+          }
+          return;
+        }
+        if (line.startsWith("bestmove")) {
+          if (pending.phase === "root") finishCandidateRootStep();
+          else finishCandidateEngineStep();
+        }
+      };
+
+      engine.onerror = (event) => {
+        clearTimeout(readyTimer);
+        const message = event?.message || "Stockfish-Kandidatenprüfung ist fehlgeschlagen.";
+        candidateEngineReadyRef.current = false;
+        candidateEngineInitRef.current = null;
+        candidateEngineRef.current = null;
+        const pending = candidateSearchRef.current;
+        if (pending) {
+          clearTimeout(pending.timeout);
+          clearTimeout(pending.stopTimeout);
+          candidateSearchRef.current = null;
+          pending.resolve(null);
+          evaluatePosition(gameRef.current);
+        }
+        try { engine.terminate(); } catch {}
+        if (!ready) reject(new Error(message));
+      };
+
+      engine.postMessage("uci");
+    });
+
+    candidateEngineInitRef.current = initialization.catch((error) => {
+      try { candidateEngineRef.current?.terminate(); } catch {}
+      candidateEngineRef.current = null;
+      candidateEngineReadyRef.current = false;
+      candidateEngineInitRef.current = null;
+      throw error;
+    });
+    return candidateEngineInitRef.current;
+  }
+
+  function finishCandidateRootStep() {
+    const pending = candidateSearchRef.current;
+    if (!pending) return;
+
+    const pv = pending.rootCandidate;
+    if (pending.timedOut) {
+      finishCandidateSearch(pending, null);
+      return;
+    }
+    if (pv && !pending.candidates.some((move) => move.uci === pv.uci)) {
+      const next = new Chess(pending.rootFen);
+      const move = { from: pv.uci.slice(0, 2), to: pv.uci.slice(2, 4) };
+      if (pv.uci.length > 4) move.promotion = pv.uci[4];
+      let played = null;
+      try { played = next.move(move); } catch {}
+      if (played) {
+        // This is a low-weight discovery candidate, not a replacement for Maia2.
+        pending.candidates.push({
+          uci: pv.uci,
+          san: played.san,
+          p: 0.12,
+          styleP: 0.12,
+          source: "stockfish",
+        });
+        // Evaluate this discovered move from the child position too, so its
+        // score is comparable with all Maia2 candidates at the same depth.
+        moves.push({ uci: pv.uci, fen: next.fen() });
+      }
+    }
+
+    pending.phase = "maia";
+    if (!pending.moves.length) {
+      finishCandidateSearch(
+        pending,
+        pending.scores.size === pending.candidates.length ? pending.scores : null,
+      );
+      return;
+    }
+    startCandidateEngineStep();
+  }
+
+  function startCandidateEngineStep() {
+    const pending = candidateSearchRef.current;
+    const engine = candidateEngineRef.current;
+    if (!pending) return;
+    const current = pending.moves[pending.index];
+    if (!engine || !candidateEngineReadyRef.current || !current) {
+      finishCandidateSearch(pending, pending.scores.size >= 3 ? pending.scores : null);
+      return;
+    }
+    pending.lastScoreCp = null;
+    pending.lastDepth = 0;
+    engine.postMessage("position fen " + current.fen);
+    engine.postMessage("go depth 8");
+  }
+
+  function finishCandidateSearch(pending, result) {
+    if (candidateSearchRef.current !== pending) return;
+    clearTimeout(pending.timeout);
+    clearTimeout(pending.stopTimeout);
+    candidateSearchRef.current = null;
+    if (result && pending.candidates) result.candidates = pending.candidates;
+    pending.resolve(result);
+    evaluatePosition(gameRef.current);
+  }
+
+  function finishCandidateEngineStep() {
+    const pending = candidateSearchRef.current;
+    if (!pending) return;
+    const current = pending.moves[pending.index];
+    if (current && pending.lastScoreCp !== null) {
+      // The child position has the opponent to move, so invert its score
+      // to express the value from Maia2's side before the candidate move.
+      pending.scores.set(current.uci, {
+        scoreCp: -pending.lastScoreCp,
+        depth: pending.lastDepth,
+      });
+    }
+    pending.index += 1;
+    if (pending.timedOut || pending.index >= pending.moves.length) {
+      finishCandidateSearch(pending, pending.scores.size >= 3 ? pending.scores : null);
+      return;
+    }
+    startCandidateEngineStep();
+  }
+
+  function checkMaiaCandidates(fen, candidates) {
+    const shortlist = (Array.isArray(candidates) ? candidates : []).slice(0, 6);
+    if (!shortlist.length || candidateSearchRef.current) return Promise.resolve(null);
+
+    const scores = new Map();
+    const moves = [];
+    for (const candidate of shortlist) {
+      const uci = String(candidate.uci || "");
+      if (uci.length < 4) continue;
+      const next = new Chess(fen);
+      const move = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+      if (uci.length > 4) move.promotion = uci[4];
+      let played = null;
+      try { played = next.move(move); } catch {}
+      if (!played) continue;
+
+      if (next.isCheckmate()) {
+        scores.set(uci, { scoreCp: 30000, depth: 0 });
+      } else if (next.isGameOver()) {
+        scores.set(uci, { scoreCp: 0, depth: 0 });
+      } else {
+        moves.push({ uci, fen: next.fen() });
+      }
+    }
+
+    if (!moves.length) return Promise.resolve(scores);
+
+    return ensureCandidateEngine().then((engine) => new Promise((resolve) => {
+      if (candidateSearchRef.current) {
+        resolve(null);
+        return;
+      }
+      stockfishRef.current?.postMessage("stop");
+      setEngineStatus("Stockfish prüft Maia2-Kandidaten …");
+      const pending = {
+        phase: "root",
+        rootFen: fen,
+        rootCandidate: null,
+        candidates: shortlist.map((candidate) => ({ ...candidate })),
+        moves,
+        index: 0,
+        lastScoreCp: null,
+        lastDepth: 0,
+        scores,
+        resolve,
+        timedOut: false,
+        timeout: null,
+        stopTimeout: null,
+      };
+      candidateSearchRef.current = pending;
+      pending.timeout = setTimeout(() => {
+        if (candidateSearchRef.current !== pending) return;
+        pending.timedOut = true;
+        engine.postMessage("stop");
+        pending.stopTimeout = setTimeout(() => {
+          if (candidateSearchRef.current !== pending) return;
+          try { engine.terminate(); } catch {}
+          candidateEngineRef.current = null;
+          candidateEngineReadyRef.current = false;
+          candidateEngineInitRef.current = null;
+          finishCandidateSearch(pending, pending.scores.size >= 3 ? pending.scores : null);
+        }, 1500);
+      }, 15000);
+      setEngineStatus("Stockfish sucht eine zusätzliche taktische Idee …");
+      engine.postMessage("position fen " + fen);
+      engine.postMessage("go depth 8");
+    })).catch(() => null);
+  }
+
+  function finalizeMaiaSuggestion(data, candidates, scores) {
+    if (data.requestId !== requestIdRef.current) return;
+    const selection = chooseSafeMaiaCandidate(candidates, scores, elo);
+    const chosen = selection.chosen;
+    setSuggestions(chosen ? [chosen] : []);
+    setActiveSuggestion(chosen || null);
+    setSuggestedFen(data.fen);
+    setLastThink({
+      ms: data.elapsedMs,
+      bucket: data.eloCategory,
+      engineCheck: selection.engineCheck,
+      candidateCount: data.candidateCount || candidates.length,
+    });
+    setBusy(false);
+
+    if (selection.engineCheck) {
+      const check = selection.engineCheck;
+      setStatus(
+        "Stockfish prüfte " + check.checked + " Maia2- und Stockfish-Kandidaten (Tiefe " + check.depth + "); " +
+        check.safeCount + " lagen innerhalb von " + check.toleranceCp + " cp. Maia2 bleibt bei der Auswahl gewichtet."
+      );
+    } else {
+      setStatus("Maia2-Vorschlag bereit. Die zusätzliche Stockfish-Kandidatenprüfung war nicht verfügbar.");
+    }
+  }
+
+  function disposeCandidateEngine() {
+    const pending = candidateSearchRef.current;
+    if (pending) {
+      clearTimeout(pending.timeout);
+      clearTimeout(pending.stopTimeout);
+      candidateSearchRef.current = null;
+      pending.resolve(null);
+    }
+    try { candidateEngineRef.current?.terminate(); } catch {}
+    candidateEngineRef.current = null;
+    candidateEngineReadyRef.current = false;
+    candidateEngineInitRef.current = null;
+  }
+
   async function importScreenshot(file) {
-    if (!file) return;
+    if (!file || busy) return;
     setScanBusy(true);
     setScanMessage("Schachbrett wird erkannt …");
     try {
@@ -353,7 +648,7 @@ function App() {
   }
 
   function importPgn() {
-    if (!pgn.trim()) return;
+    if (busy || !pgn.trim()) return;
     try {
       requestIdRef.current += 1;
       const next = new Chess();
@@ -535,7 +830,7 @@ function App() {
                 <textarea value={pgn} onChange={(event) => setPgn(event.target.value)} placeholder="PGN hier einfügen …" />
                 <div className="pgn-actions">
                   <button type="button" className="tool-button" onClick={() => setShowPgn(false)}>Abbrechen</button>
-                  <button type="button" className="action-button small" onClick={importPgn}>Partie laden</button>
+                  <button type="button" className="action-button small" onClick={importPgn} disabled={busy}>Partie laden</button>
                 </div>
               </div>
             )}
@@ -560,7 +855,7 @@ function App() {
               <label className="scan-upload" htmlFor="board-screenshot">
                 <span>{scanBusy ? "Erkenne Stellung …" : "Bild auswählen"}</span><small>PNG, JPG oder WebP</small>
               </label>
-              <input id="board-screenshot" className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" disabled={scanBusy} onChange={(event) => importScreenshot(event.target.files?.[0])} />
+              <input id="board-screenshot" className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" disabled={scanBusy || busy} onChange={(event) => importScreenshot(event.target.files?.[0])} />
               <p className="scan-message" aria-live="polite">{scanMessage}</p>
             </section>
 
@@ -572,7 +867,7 @@ function App() {
                 </div>
                 <span className="sparkle">✦</span>
               </div>
-              <p className="panel-intro">Du ziehst beide Seiten selbst. Nach jedem Zug berechnet Maia2 automatisch genau eine passende Antwort für die Seite am Zug.</p>
+              <p className="panel-intro">Maia2 liefert menschliche Zugkandidaten. Stockfish prüft sie und sucht zusätzlich nach einer starken taktischen Idee, ohne Maia2 als Haupt-Zugquelle zu ersetzen.</p>
               <button type="button" className="action-button secondary-action" onClick={suggestMoves} disabled={busy || game.isGameOver()}>
                 {busy ? "Maia2 berechnet …" : "Vorschlag neu berechnen"}
                 <span>↻</span>
@@ -594,17 +889,17 @@ function App() {
                 <div className="suggestion-results">
                   <div className="results-caption">
                     <span>MAIA2-VORSCHLAG</span>
-                    <span>{lastThink ? lastThink.ms + " ms · Elo-Stufe " + lastThink.bucket : ""}</span>
+                    <span>{lastThink ? lastThink.ms + " ms · Elo-Stufe " + lastThink.bucket + (lastThink.engineCheck ? " · " + lastThink.engineCheck.checked + " geprüft" : " · ohne Engine-Check") : ""}</span>
                   </div>
                   <div className="suggestion-row active">
                     <span className="move-rank">1</span>
                     <span className="move-notation">
                       <strong>{visibleSuggestions[0].san}</strong>
-                      <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)} · Pfeil auf dem Brett</small>
+                      <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)} · {visibleSuggestions[0].source === "stockfish" ? "taktischer Engine-Kandidat" : "Maia2-Kandidat"}</small>
                     </span>
-                    <span className="move-probability">{(visibleSuggestions[0].p * 100).toFixed(1)}<small>%</small></span>
+                    <span className="move-probability">{visibleSuggestions[0].source === "stockfish" ? "SF" : <>{(visibleSuggestions[0].p * 100).toFixed(1)}<small>%</small></>}</span>
                   </div>
-                  <div className="probability-note">Maia2-Wahrscheinlichkeit für diesen Zug, keine Engine-Bewertung.</div>
+                  <div className="probability-note">{visibleSuggestions[0].source === "stockfish" ? "Zusätzlicher Stockfish-Kandidat mit geringer Auswahlgewichtung; keine Maia2-Wahrscheinlichkeit." : lastThink?.engineCheck ? "Maia2-Wahrscheinlichkeit · Stockfish-Abstand zum besten geprüften Kandidaten: " + ((visibleSuggestions[0].engineLossCp || 0) / 100).toFixed(2) + " Bauern." : "Maia2-Wahrscheinlichkeit; die zusätzliche Stockfish-Prüfung war nicht verfügbar."}</div>
                   <button type="button" className="play-suggestion" onClick={playSuggestion} disabled={!activeSuggestion}>
                     Zug übernehmen
                   </button>
@@ -646,7 +941,7 @@ function App() {
                   </button>
                 ))}
               </div>
-              <p className="fine-print">Maia2 bleibt die Zugquelle. Der Stil verändert nur leicht die Gewichtung von Schachmotiven; er ersetzt keine zusätzliche Engine-Analyse.</p>
+              <p className="fine-print">Maia2 bleibt die Haupt-Zugquelle. Stockfish prüft bis zu sechs Maia2-Kandidaten und steuert höchstens eine zusätzliche Idee mit geringer Gewichtung bei; die Auswahl unter sicheren Zügen berücksichtigt weiterhin die menschliche Maia2-Wahrscheinlichkeit.</p>
             </section>
 
             <section className="panel history-panel">

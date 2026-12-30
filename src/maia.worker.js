@@ -4,6 +4,7 @@ import { createMaia, eloCategory } from "@indiefoundry/maia2-onnx";
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = "/ort/";
 
+const MAX_MAIA_CANDIDATES = 6;
 let maiaPromise;
 
 function modelSquarePiece(fen, square) {
@@ -65,15 +66,6 @@ function rankMoves(fen, moves, style) {
   return ranked.map((move) => ({ ...move, styleP: move.weighted / sum }));
 }
 
-function sampleWeighted(ranked) {
-  let roll = Math.random();
-  for (const move of ranked) {
-    roll -= move.styleP;
-    if (roll <= 0) return move;
-  }
-  return ranked[0];
-}
-
 async function loadModel() {
   if (!maiaPromise) {
     maiaPromise = (async () => {
@@ -132,21 +124,21 @@ async function analyse(data) {
   const maia = await loadModel();
   const prediction = await maia.predict(data.fen, Number(data.eloSelf), Number(data.eloOppo));
   const ranked = rankMoves(data.fen, prediction.moves, data.style || "Balanced");
-  const suggestions = ranked.slice(0, 1).map(({ uci, san, p, styleP }) => ({ uci, san, p, styleP }));
+  const suggestions = ranked
+    .slice(0, MAX_MAIA_CANDIDATES)
+    .map(({ uci, san, p, styleP }) => ({ uci, san, p, styleP }));
   const common = {
     requestId: data.requestId,
     fen: data.fen,
     suggestions,
+    candidateCount: prediction.moves.length,
     elapsedMs: Math.round(performance.now() - started),
     eloCategory: eloCategory(Number(data.eloSelf)),
   };
 
   if (data.type === "suggest") {
     self.postMessage({ type: "suggestions", ...common });
-    return;
   }
-
-
 }
 
 self.onmessage = async ({ data }) => {
