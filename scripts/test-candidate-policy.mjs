@@ -29,6 +29,14 @@ assert.equal(filtered.engineCheck.checked, 3);
 assert.equal(filtered.engineCheck.safeCount, 2);
 assert.ok(filtered.chosen.engineLossCp <= filtered.engineCheck.toleranceCp);
 
+const partial = chooseSafeMaiaCandidate(
+  candidates,
+  new Map([["d2d4", { scoreCp: -20, depth: 8 }]]),
+  1900,
+);
+assert.equal(partial.chosen.uci, "e2e4", "Partial analysis must not filter candidates");
+assert.equal(partial.engineCheck, null);
+
 const fallback = chooseSafeMaiaCandidate(candidates, null, 1500);
 assert.equal(fallback.chosen.uci, "e2e4");
 assert.equal(fallback.engineCheck, null);
