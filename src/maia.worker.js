@@ -14,7 +14,7 @@ function modelSquarePiece(fen, square) {
   const row = placement[rank] || "";
   let col = 0;
   for (const token of row) {
-    if (/\\d/.test(token)) col += Number(token);
+    if (/\d/.test(token)) col += Number(token);
     else {
       if (col === file) return token;
       col += 1;
