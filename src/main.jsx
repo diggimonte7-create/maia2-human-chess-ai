@@ -80,7 +80,7 @@ function App() {
       if (data.type === "suggestions") {
         const candidates = data.suggestions || [];
         setSuggestedFen(data.fen);
-        setStatus("Maia2 hat " + candidates.length + " Kandidaten gefunden. Stockfish prüft sie auf taktische Widerlegungen …");
+        setStatus("Maia2 liefert Kandidaten; Stockfish prüft sie und sucht zusätzlich nach einer eigenen taktischen Idee …");
         checkMaiaCandidates(data.fen, candidates)
           .then((scores) => finalizeMaiaSuggestion(data, scores?.candidates || candidates, scores))
           .catch(() => finalizeMaiaSuggestion(data, candidates, null));
@@ -430,7 +430,9 @@ function App() {
           styleP: 0.06,
           source: "stockfish",
         });
-        pending.scores.set(pv.uci, { scoreCp: pv.scoreCp, depth: pv.depth });
+        // Evaluate this discovered move from the child position too, so its
+        // score is comparable with all Maia2 candidates at the same depth.
+        moves.push({ uci: pv.uci, fen: next.fen() });
       }
     }
 
@@ -939,7 +941,7 @@ function App() {
                   </button>
                 ))}
               </div>
-              <p className="fine-print">Maia2 bleibt die Zugquelle. Stockfish prüft bis zu sechs Maia2-Kandidaten auf grobe taktische Widerlegungen; die Auswahl unter sicheren Zügen berücksichtigt weiterhin die menschliche Maia2-Wahrscheinlichkeit.</p>
+              <p className="fine-print">Maia2 bleibt die Haupt-Zugquelle. Stockfish prüft bis zu sechs Maia2-Kandidaten und steuert höchstens eine zusätzliche Idee mit geringer Gewichtung bei; die Auswahl unter sicheren Zügen berücksichtigt weiterhin die menschliche Maia2-Wahrscheinlichkeit.</p>
             </section>
 
             <section className="panel history-panel">
