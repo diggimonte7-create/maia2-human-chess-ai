@@ -103,17 +103,20 @@ function App() {
     const engine = new Worker("/stockfish/stockfish-19-lite-single.js");
     stockfishRef.current = engine;
     engine.onmessage = ({ data }) => {
-      const line = String(data || "");
-      if (line === "uciok") engine.postMessage("isready");
+      const line = String(data || "").trim();
+      if (line === "uciok") {
+        engine.postMessage("setoption name Threads value 1");
+        engine.postMessage("isready");
+      }
       if (line === "readyok") {
         engineReadyRef.current = true;
         setEngineStatus("Stockfish 19 bereit");
         evaluatePosition(gameRef.current);
       }
       if (line.startsWith("info ") && line.includes(" score ")) {
-        const depth = Number(line.match(/\\bdepth (\\d+)/)?.[1] || 0);
-        const cp = line.match(/\\bscore cp (-?\\d+)/);
-        const mate = line.match(/\\bscore mate (-?\\d+)/);
+        const depth = Number(line.match(/\bdepth (\d+)/)?.[1] || 0);
+        const cp = line.match(/\bscore cp (-?\d+)/);
+        const mate = line.match(/\bscore mate (-?\d+)/);
         if (cp || mate) {
           const sign = evalTurnRef.current === "w" ? 1 : -1;
           setEngineScore({
@@ -124,7 +127,8 @@ function App() {
         }
       }
     };
-    engine.onerror = () => setEngineStatus("Stockfish konnte nicht geladen werden");
+    engine.onerror = (event) => setEngineStatus("Stockfish-Fehler: " + (event?.message || "Engine-Datei oder WASM konnte nicht geladen werden"));
+    engine.onmessageerror = () => setEngineStatus("Stockfish hat eine ungültige Nachricht gesendet");
     engine.postMessage("uci");
     return () => { engine.terminate(); stockfishRef.current = null; engineReadyRef.current = false; };
   }, []);
@@ -150,6 +154,9 @@ function App() {
   const visibleSuggestions = suggestedFen === game.fen() ? suggestions : [];
   const highlightedMove = suggestedFen === game.fen() ? activeSuggestion : null;
   const lastMove = game.history({ verbose: true }).slice(-1)[0] || null;
+  const checkedKingSquare = game.isCheck()
+    ? game.board().flat().find((piece) => piece?.type === "k" && piece.color === game.turn())?.square ?? null
+    : null;
 
   function clearSuggestions() {
     setSuggestions([]);
@@ -198,10 +205,16 @@ function App() {
   function makeMove(from, to) {
     if (game.isGameOver() || busy) return false;
     const piece = game.get(from);
-    if (!piece || piece.color !== game.turn()) return false;
+    const target = game.get(to);
+    if (!piece || piece.color !== game.turn() || target?.type === "k") return false;
+
+    const legalMove = game.moves({ square: from, verbose: true })
+      .find((move) => move.to === to && (!move.promotion || move.promotion === "q"));
+    if (!legalMove) return false;
+
     const next = cloneGame(game);
     try {
-      const played = next.move({ from, to, promotion: "q" });
+      const played = next.move({ from, to, promotion: legalMove.promotion || "q" });
       if (!played) return false;
       if (next.isGameOver()) {
         refresh(next, played.san + " · Partie beendet.");
@@ -263,12 +276,16 @@ function App() {
 
   function playSuggestion() {
     if (!activeSuggestion || busy || suggestedFen !== game.fen()) return;
+    const from = activeSuggestion.uci.slice(0, 2);
+    const to = activeSuggestion.uci.slice(2, 4);
+    const promotion = activeSuggestion.uci[4] || "q";
+    if (game.get(to)?.type === "k") return;
+    const legalMove = game.moves({ verbose: true })
+      .find((move) => move.from === from && move.to === to && (!move.promotion || move.promotion === promotion));
+    if (!legalMove) return;
+
     const next = cloneGame(game);
-    const played = next.move({
-      from: activeSuggestion.uci.slice(0, 2),
-      to: activeSuggestion.uci.slice(2, 4),
-      promotion: activeSuggestion.uci[4] || "q",
-    });
+    const played = next.move({ from, to, promotion: legalMove.promotion || "q" });
     if (!played) return;
     if (next.isGameOver()) {
       refresh(next, "Vorschlag übernommen · Partie beendet.");
@@ -362,6 +379,7 @@ function App() {
       const isHintFrom = highlightedMove?.uci?.slice(0, 2) === square;
       const isHintTo = highlightedMove?.uci?.slice(2, 4) === square;
       const isLastMove = lastMove && (lastMove.from === square || lastMove.to === square);
+      const isKingInCheck = square === checkedKingSquare;
       const className = [
         "square",
         isLight ? "light" : "dark",
@@ -370,6 +388,7 @@ function App() {
         isHintFrom ? "hint-from" : "",
         isHintTo ? "hint-to" : "",
         isLastMove ? "last-move" : "",
+        isKingInCheck ? "in-check" : "",
       ].filter(Boolean).join(" ");
 
       board.push(
@@ -408,6 +427,17 @@ function App() {
       : game.turn() === "w"
         ? "WEISS AM ZUG"
         : "SCHWARZ AM ZUG";
+
+  const evaluationWhiteShare = engineScore?.mate != null
+    ? (engineScore.mate > 0 ? 97 : engineScore.mate < 0 ? 3 : 50)
+    : engineScore?.value != null
+      ? Math.max(3, Math.min(97, 100 / (1 + Math.exp(-engineScore.value * 1.15))))
+      : 50;
+  const evaluationText = engineScore?.mate != null
+    ? (engineScore.mate > 0 ? "+" : engineScore.mate < 0 ? "-" : "") + "M" + Math.abs(engineScore.mate)
+    : engineScore?.value != null
+      ? (engineScore.value > 0 ? "+" : "") + engineScore.value.toFixed(1)
+      : "—";
 
   return (
     <div className="app-shell">
@@ -448,15 +478,23 @@ function App() {
               </div>
             </div>
 
-            <div className="evaluation-card">
-              <div className="evaluation-bar"><span style={{ width: engineScore?.value == null ? "50%" : Math.max(3, Math.min(97, 50 + engineScore.value * 8)) + "%" }} /></div>
-              <div className="evaluation-copy">
-                <span className="eyebrow">STOCKFISH 19 · STELLUNGSBEWERTUNG</span>
-                <strong>{engineScore?.mate != null ? (engineScore.mate > 0 ? "+" : "") + "Matt in " + Math.abs(engineScore.mate) : engineScore?.value != null ? (engineScore.value > 0 ? "+" : "") + engineScore.value.toFixed(1) : "—"}</strong>
-                <small>{engineScore ? "Tiefe " + engineScore.depth + " · " + (engineScore.value == null ? "Mattbewertung" : engineScore.value > 0.2 ? "Weiß steht besser" : engineScore.value < -0.2 ? "Schwarz steht besser" : "Ausgeglichen") : engineStatus}</small>
+            <div className="board-with-evaluation">
+              <div className="evaluation-rail" title={engineStatus}>
+                <div className="evaluation-score">{evaluationText}</div>
+                <div
+                  className="evaluation-bar-vertical"
+                  role="meter"
+                  aria-label="Stellungsbewertung für Weiß"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(evaluationWhiteShare)}
+                  aria-valuetext={evaluationText}
+                >
+                  <span style={{ height: evaluationWhiteShare + "%" }} />
+                </div>
+                <div className="evaluation-meta">{engineScore ? "T" + engineScore.depth : engineStatus.includes("analysiert") ? "…" : engineStatus.includes("Fehler") || engineStatus.includes("konnte nicht geladen") ? "FEHLER" : "SF19"}</div>
               </div>
-            </div>
-            <div className="board-frame">
+              <div className="board-frame">
               <div className="board-stage">
                 <div className={"board" + (boardFlipped ? " is-flipped" : "")}>{board}</div>
                 {highlightedMove && (() => {
@@ -480,6 +518,7 @@ function App() {
                     </svg>
                   );
                 })()}
+              </div>
               </div>
             </div>
 
