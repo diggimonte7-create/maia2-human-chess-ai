@@ -45,7 +45,7 @@ function App() {
       if (data.type === "ready") {
         setModelReady(true);
         setModelStatus("Bereit");
-        if (!busy) setStatus("Maia2 ist bereit. Du spielst Weiß.");
+        setStatus("Maia2 ist bereit. Du spielst Weiß.");
         return;
       }
       if (data.requestId && data.requestId !== requestIdRef.current) return;
@@ -100,7 +100,7 @@ function App() {
     };
 
     return () => worker.terminate();
-  }, [busy]);
+  }, []);
 
   const legalTargets = useMemo(() => {
     if (!selected) return [];
@@ -157,7 +157,6 @@ function App() {
   function loadModel() {
     if (!workerRef.current || busy || modelReady) return;
     setModelStatus("Wird geladen …");
-    setBusy(true);
     setStatus("Der erste Download ist ungefähr 42 MB groß. Danach bleibt Maia2 im Browser-Cache.");
     workerRef.current.postMessage({ type: "load" });
   }
