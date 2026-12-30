@@ -4,8 +4,8 @@ A browser-based chess app using the Maia-2 rapid ONNX model. Maia2 inference run
 
 ## Features
 - Manual analysis mode: enter legal moves for both White and Black, using click-to-move or drag-and-drop.
-- Maia2 proposes up to six high-probability human-style candidates after each move; Stockfish 19 checks the shortlist before one candidate is selected.
-- Among candidates whose shallow engine scores remain within an Elo-dependent tolerance, the final move is sampled using Maia2's probability distribution rather than always selecting Stockfish's top move.
+- Maia2 proposes up to six high-probability human-style candidates after each move; Stockfish 19 checks the shortlist and can add one low-weight engine-discovered idea before one candidate is selected.
+- Among candidates whose shallow engine scores remain within an Elo-dependent tolerance, the final move is sampled using Maia2's probability distribution rather than always selecting Stockfish's top move. The additional Stockfish idea has a small prior weight and becomes preferred when the evaluated Maia2 candidates are materially worse.
 - If the candidate check is unavailable or incomplete, the app safely falls back to Maia2's highest-ranked move and does not label the shortlist as engine-verified.
 - The suggestion stays hidden while Maia2 is calculating; accept it or ignore it and enter another move yourself.
 - Flip the board to play from either side's perspective.
