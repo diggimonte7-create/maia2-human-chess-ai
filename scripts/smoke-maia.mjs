@@ -34,15 +34,29 @@ try {
 
   const chosen = sampleMove(prediction, { minP: 0.01 });
   assert.ok(legalUci.has(chosen.uci), `Sampler returned an illegal move: ${chosen.uci}`);
+
+  // Also verify Maia2's mirrored-position path when Black is to move.
+  chess.move("e4");
+  const blackPrediction = await maia.predict(chess.fen(), 1500, 1500);
+  const blackLegalUci = new Set(chess.moves({ verbose: true }).map((move) => move.from + move.to + (move.promotion || "")));
+  assert.ok(blackPrediction.moves.length > 0, "Maia2 returned no moves for Black");
+  for (const move of blackPrediction.moves) {
+    assert.ok(blackLegalUci.has(move.uci), `Maia2 suggested illegal Black move: ${move.uci}`);
+  }
+  const blackChosen = sampleMove(blackPrediction, { minP: 0.01 });
+  assert.ok(blackLegalUci.has(blackChosen.uci), `Black sampler returned illegal move: ${blackChosen.uci}`);
   assert.equal(eloCategory(1500), 5, "Elo category mapping changed unexpectedly");
 
   const elapsed = Math.round(performance.now() - started);
   console.log(JSON.stringify({
     ok: true,
     modelBytes: modelBytes.byteLength,
-    legalMoves: prediction.moves.length,
-    topMove: prediction.moves[0].san,
-    sample: chosen.san,
+    whiteLegalMoves: prediction.moves.length,
+    whiteTopMove: prediction.moves[0].san,
+    whiteSample: chosen.san,
+    blackLegalMoves: blackPrediction.moves.length,
+    blackTopMove: blackPrediction.moves[0].san,
+    blackSample: blackChosen.san,
     probabilitySum: Number(probabilitySum.toFixed(6)),
     sessionLoadMs: Math.round(loaded - started),
     totalMs: elapsed,
