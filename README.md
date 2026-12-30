@@ -10,7 +10,9 @@ A browser-based chess app using the Maia-2 rapid ONNX model. Maia2 inference run
 - Adjust the model Elo input from 1000 to 2200.
 - Choose Balanced, Aggressive, Defensive, Positional, or Tactical move weighting.
 - Move history, one-ply undo, new game, PGN import and export.
-- Responsive layout and Sahne Staunton SVG pieces (MIT-0).
+- Responsive blue interface with the existing Sahne Staunton SVG pieces (MIT-0).
+- Import 2D chess screenshots in-browser with `@scoriiu/fenshot`; recognition stays on the device and reports low-confidence reads instead of silently importing them.
+- Stockfish 19 lite single-threaded WASM evaluation with a large score display; engine analysis runs locally in a separate worker.
 - Best-effort browser cache for the model so repeat visits do not need to download it again.
 
 ## Model details
@@ -34,8 +36,10 @@ Production build:
 npm run build
 ```
 
-The build script copies the ONNX Runtime Web WASM runtime assets into `public/ort/`.
+The build script copies ONNX Runtime Web assets into `public/ort/`, the fenshot classifier into `public/models/`, and Stockfish 19 lite assets into `public/stockfish/`. The screenshot classifier is loaded only when an image is imported. Stockfish uses the lite single-threaded network to avoid cross-origin isolation requirements; the full engine is substantially larger.
 
 ## Asset licenses
 - Maia-2 model export and attribution: see `public/models/NOTICE`.
 - Sahne chess pieces: MIT No Attribution (MIT-0), see `public/pieces/sahne/LICENSE`.
+- Screenshot recognition library: MIT, see `public/models/FENSHOT-LICENSE`.
+- Stockfish.js engine: GPL-3.0, see `public/stockfish/Copying.txt`.
