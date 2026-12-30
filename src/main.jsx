@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Chess } from "chess.js";
+import { createRecognizer, resolveOrientation, placementToFen } from "@scoriiu/fenshot";
 import "./style.css";
 
 const FILES = "abcdefgh";
@@ -26,6 +27,9 @@ function cloneGame(position) {
 function App() {
   const [game, setGame] = useState(() => new Chess());
   const workerRef = useRef(null);
+  const stockfishRef = useRef(null);
+  const recognizerRef = useRef(null);
+  const evalTurnRef = useRef("w");
   const requestIdRef = useRef(0);
   const [selected, setSelected] = useState(null);
   const [boardFlipped, setBoardFlipped] = useState(false);
@@ -41,6 +45,11 @@ function App() {
   const [lastThink, setLastThink] = useState(null);
   const [pgn, setPgn] = useState("");
   const [showPgn, setShowPgn] = useState(false);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanMessage, setScanMessage] = useState("Importiere einen 2D-Screenshot eines vollständigen Schachbretts.");
+  const [scanTurn, setScanTurn] = useState("w");
+  const [engineStatus, setEngineStatus] = useState("Stockfish wird geladen …");
+  const [engineScore, setEngineScore] = useState(null);
 
   useEffect(() => {
     const worker = new Worker(new URL("./maia.worker.js", import.meta.url), { type: "module" });
@@ -86,6 +95,39 @@ function App() {
     requestMaia("suggest", game);
     return () => worker.terminate();
   }, []);
+
+  useEffect(() => {
+    const engine = new Worker("/stockfish/stockfish-19-lite-single.js");
+    stockfishRef.current = engine;
+    engine.onmessage = ({ data }) => {
+      const line = String(data || "");
+      if (line === "uciok") engine.postMessage("isready");
+      if (line === "readyok") {
+        setEngineStatus("Stockfish 19 bereit");
+        evaluatePosition(game);
+      }
+      if (line.startsWith("info ") && line.includes(" score ")) {
+        const depth = Number(line.match(/\\bdepth (\\d+)/)?.[1] || 0);
+        const cp = line.match(/\\bscore cp (-?\\d+)/);
+        const mate = line.match(/\\bscore mate (-?\\d+)/);
+        if (cp || mate) {
+          const sign = evalTurnRef.current === "w" ? 1 : -1;
+          setEngineScore({
+            value: cp ? (Number(cp[1]) * sign / 100) : null,
+            mate: mate ? Number(mate[1]) * sign : null,
+            depth,
+          });
+        }
+      }
+    };
+    engine.onerror = () => setEngineStatus("Stockfish konnte nicht geladen werden");
+    engine.postMessage("uci");
+    return () => { engine.terminate(); stockfishRef.current = null; };
+  }, []);
+
+  useEffect(() => {
+    if (stockfishRef.current) evaluatePosition(game);
+  }, [game]);
 
   const legalTargets = useMemo(() => {
     if (!selected) return [];
@@ -232,6 +274,53 @@ function App() {
     requestMaia("suggest", next);
   }
 
+  function evaluatePosition(position) {
+    const engine = stockfishRef.current;
+    if (!engine || position.isGameOver()) return;
+    evalTurnRef.current = position.turn();
+    setEngineScore(null);
+    setEngineStatus("Stockfish 19 analysiert …");
+    engine.postMessage("stop");
+    engine.postMessage("position fen " + position.fen());
+    engine.postMessage("go depth 13");
+  }
+
+  async function importScreenshot(file) {
+    if (!file) return;
+    setScanBusy(true);
+    setScanMessage("Schachbrett wird erkannt …");
+    try {
+      if (!recognizerRef.current) {
+        recognizerRef.current = createRecognizer({
+          modelUrl: "/models/chess-tiles-v2.onnx",
+          wasmPaths: "/ort/",
+        });
+      }
+      const result = await recognizerRef.current.recognize(file);
+      if (!result) {
+        setScanMessage("Kein vollständiges 2D-Schachbrett erkannt. Bitte lade einen Screenshot hoch, auf dem das ganze Brett sichtbar und gerade ausgerichtet ist.");
+        return;
+      }
+      if (!result.reliable) {
+        setScanMessage("Das Brett wurde gefunden, aber einige Figuren sind unsicher erkannt. Bitte nutze einen schärferen Screenshot mit vollständig sichtbarem Brett.");
+        return;
+      }
+      const resolved = resolveOrientation(result.placement);
+      const fen = placementToFen(resolved.placement, scanTurn);
+      const next = new Chess(fen);
+      requestIdRef.current += 1;
+      refresh(next, "Screenshot importiert. Maia2 berechnet den nächsten Zug …");
+      setBoardFlipped(resolved.orientation === "black");
+      setScanMessage("Stellung erkannt · " + Math.round(result.meanConfidence * 100) + "% mittlere Erkennungssicherheit.");
+      setBusy(false);
+      requestMaia("suggest", next);
+    } catch (error) {
+      setScanMessage("Screenshot konnte nicht gelesen werden: " + (error?.message || "Unbekannter Fehler"));
+    } finally {
+      setScanBusy(false);
+    }
+  }
+
   function exportPgn() {
     const blob = new Blob([game.pgn()], { type: "application/x-chess-pgn" });
     const url = URL.createObjectURL(blob);
@@ -355,6 +444,14 @@ function App() {
               </div>
             </div>
 
+            <div className="evaluation-card">
+              <div className="evaluation-bar"><span style={{ width: engineScore?.value == null ? "50%" : Math.max(3, Math.min(97, 50 + engineScore.value * 8)) + "%" }} /></div>
+              <div className="evaluation-copy">
+                <span className="eyebrow">STOCKFISH 19 · STELLUNGSBEWERTUNG</span>
+                <strong>{engineScore?.mate != null ? (engineScore.mate > 0 ? "+" : "") + "Matt in " + Math.abs(engineScore.mate) : engineScore?.value != null ? (engineScore.value > 0 ? "+" : "") + engineScore.value.toFixed(1) : "—"}</strong>
+                <small>{engineScore ? "Tiefe " + engineScore.depth + " · " + (engineScore.value == null ? "Mattbewertung" : engineScore.value > 0.2 ? "Weiß steht besser" : engineScore.value < -0.2 ? "Schwarz steht besser" : "Ausgeglichen") : engineStatus}</small>
+              </div>
+            </div>
             <div className="board-frame">
               <div className={"board" + (boardFlipped ? " is-flipped" : "")}>{board}</div>
             </div>
@@ -384,6 +481,23 @@ function App() {
           </section>
 
           <aside className="sidebar">
+            <section className="panel scan-panel">
+              <div className="panel-heading compact">
+                <div><span className="eyebrow">STELLUNG IMPORTIEREN</span><h2>Screenshot laden</h2></div>
+                <span className="scan-icon">▧</span>
+              </div>
+              <p className="panel-intro">Lade einen 2D-Screenshot hoch. Das Brett wird direkt im Browser erkannt; dein Bild wird nicht hochgeladen.</p>
+              <label className="control-label" htmlFor="scan-turn"><span>Wer ist am Zug?</span></label>
+              <select id="scan-turn" className="scan-select" value={scanTurn} onChange={(event) => setScanTurn(event.target.value)}>
+                <option value="w">Weiß</option><option value="b">Schwarz</option>
+              </select>
+              <label className="scan-upload" htmlFor="board-screenshot">
+                <span>{scanBusy ? "Erkenne Stellung …" : "Bild auswählen"}</span><small>PNG, JPG oder WebP</small>
+              </label>
+              <input id="board-screenshot" className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" disabled={scanBusy} onChange={(event) => importScreenshot(event.target.files?.[0])} />
+              <p className="scan-message" aria-live="polite">{scanMessage}</p>
+            </section>
+
             <section className="panel suggestion-panel">
               <div className="panel-heading">
                 <div>
