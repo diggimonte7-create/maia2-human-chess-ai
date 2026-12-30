@@ -469,8 +469,8 @@ function App() {
           <section className="board-card">
             <div className="board-card-head">
               <div>
-                <span className="eyebrow">DEINE ANALYSE</span>
-                <h2>Spielbrett</h2>
+                <span className="eyebrow">SPIELPARTIE</span>
+                <h2>Du gegen Maia2</h2>
               </div>
               <div className={`turn-chip ${game.turn() === "w" ? "white-turn" : "black-turn"}`}>
                 <span className="turn-dot" />
