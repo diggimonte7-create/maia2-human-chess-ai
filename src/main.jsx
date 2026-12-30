@@ -25,7 +25,6 @@ function cloneGame(position) {
 
 function App() {
   const [game, setGame] = useState(() => new Chess());
-  const gameRef = useRef(game);
   const workerRef = useRef(null);
   const requestIdRef = useRef(0);
   const [selected, setSelected] = useState(null);
@@ -71,32 +70,6 @@ function App() {
         return;
       }
 
-      if (data.type === "move") {
-        if (gameRef.current.fen() !== data.fen) {
-          setBusy(false);
-          return;
-        }
-        const next = new Chess(data.fen);
-        const played = next.move({
-          from: data.move.uci.slice(0, 2),
-          to: data.move.uci.slice(2, 4),
-          promotion: data.move.uci[4] || "q",
-        });
-        if (played) {
-          gameRef.current = next;
-          setGame(next);
-          setSuggestions([]);
-          setSuggestedFen("");
-          setActiveSuggestion(null);
-          setLastThink({ ms: data.elapsedMs, bucket: data.eloCategory });
-          setStatus("Maia2 spielt " + played.san + " · " + data.elapsedMs + " ms");
-        } else {
-          setStatus("Maia2 hat einen ungültigen Zug geliefert. Starte bitte eine neue Partie.");
-        }
-        setBusy(false);
-        return;
-      }
-
       if (data.type === "error") {
         setBusy(false);
         setModelStatus("Fehler");
@@ -139,7 +112,6 @@ function App() {
   }
 
   function refresh(next, message) {
-    gameRef.current = next;
     setGame(next);
     setSelected(null);
     clearSuggestions();
