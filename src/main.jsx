@@ -21,7 +21,7 @@ function App() {
   const [selected, setSelected] = useState(null);
   const [elo, setElo] = useState(1500);
   const [style, setStyle] = useState("Balanced");
-  const [status, setStatus] = useState("Lade Maia2 mit „Zugvorschläge“ oder starte direkt mit deinem ersten Zug.");
+  const [status, setStatus] = useState("Ziehe beide Seiten selbst. Nach dem Gegnerzug klickst du auf „Antwort finden“.");
   const [modelStatus, setModelStatus] = useState("Noch nicht geladen");
   const [modelReady, setModelReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,7 @@ function App() {
       if (data.type === "ready") {
         setModelReady(true);
         setModelStatus("Bereit");
-        setStatus("Maia2 ist bereit. Du spielst Weiß.");
+        setStatus("Maia2 ist bereit. Du kannst beide Seiten selbst ziehen.");
         return;
       }
       if (data.requestId && data.requestId !== requestIdRef.current) return;
@@ -56,7 +56,7 @@ function App() {
         setActiveSuggestion(data.suggestions?.[0] || null);
         setLastThink({ ms: data.elapsedMs, bucket: data.eloCategory });
         setBusy(false);
-        setStatus("Vorschläge berechnet. Wähle einen Zug aus der Liste.");
+        setStatus("Antworten berechnet. Wähle aus, welchen Zug du spielen möchtest.");
         return;
       }
 
@@ -141,9 +141,7 @@ function App() {
     setSuggestions([]);
     setSuggestedFen("");
     setActiveSuggestion(null);
-    setStatus(type === "suggest"
-      ? "Maia2 bewertet die Stellung und ordnet die wahrscheinlichsten Züge …"
-      : "Maia2 berechnet ihre Antwort …");
+    setStatus("Maia2 analysiert die Stellung und sucht passende Antworten für die Seite am Zug …");
     workerRef.current.postMessage({
       type,
       requestId,
@@ -162,14 +160,13 @@ function App() {
   }
 
   function clickSquare(square) {
-    if (game.isGameOver() || busy || game.turn() !== "w") return;
+    if (game.isGameOver() || busy) return;
 
     if (selected && legalTargets.includes(square)) {
       const next = new Chess(game.fen());
       try {
         next.move({ from: selected, to: square, promotion: "q" });
-        refresh(next, "Dein Zug ist drin. Maia2 antwortet …");
-        if (!next.isGameOver()) requestMaia("move", next);
+        refresh(next, "Zug eingetragen. Gib den nächsten Zug selbst ein oder lass Maia2 jetzt eine Antwort finden.");
         return;
       } catch {
         // Keep the current position when a move is rejected.
@@ -177,14 +174,14 @@ function App() {
     }
 
     const piece = game.get(square);
-    if (piece?.color === "w") setSelected(square);
+    if (piece?.color === game.turn()) setSelected(square);
     else setSelected(null);
   }
 
   function reset() {
     requestIdRef.current += 1;
     const next = new Chess();
-    refresh(next, "Neue Partie. Du spielst Weiß.");
+    refresh(next, "Neue Analyse. Du kannst beide Seiten selbst ziehen.");
     setBusy(false);
   }
 
@@ -192,9 +189,7 @@ function App() {
     if (busy) return;
     requestIdRef.current += 1;
     const next = new Chess(game.fen());
-    const originalTurn = game.turn();
     if (next.history().length) next.undo();
-    if (originalTurn === "w" && next.history().length) next.undo();
     refresh(next, "Zug zurückgenommen.");
     setBusy(false);
   }
@@ -204,7 +199,7 @@ function App() {
   }
 
   function playSuggestion() {
-    if (!activeSuggestion || game.turn() !== "w" || busy || suggestedFen !== game.fen()) return;
+    if (!activeSuggestion || busy || suggestedFen !== game.fen()) return;
     const next = new Chess(game.fen());
     const played = next.move({
       from: activeSuggestion.uci.slice(0, 2),
@@ -212,8 +207,7 @@ function App() {
       promotion: activeSuggestion.uci[4] || "q",
     });
     if (!played) return;
-    refresh(next, "Maia2-Vorschlag übernommen. Schwarz antwortet …");
-    if (!next.isGameOver()) requestMaia("move", next);
+    refresh(next, "Maia2-Vorschlag übernommen. Du kannst jetzt den nächsten Zug selbst eingeben.");
   }
 
   function exportPgn() {
@@ -287,10 +281,10 @@ function App() {
 
   const turnLabel = game.isGameOver()
     ? "PARTIE BEENDET"
-    : game.turn() === "w"
-      ? "DU BIST AM ZUG"
-      : busy
-        ? "MAIA2 DENKT"
+    : busy
+      ? "MAIA2 ANALYSIERT"
+      : game.turn() === "w"
+        ? "WEISS AM ZUG"
         : "SCHWARZ AM ZUG";
 
   return (
@@ -310,8 +304,8 @@ function App() {
         <div className="page-heading">
           <div>
             <div className="eyebrow">MENSCHLICHE SCHACH-KI</div>
-            <h1>Dein Zug. <span>Dein Gefühl.</span></h1>
-            <p>Spiele gegen Maia2 oder lass dir für die aktuelle Stellung menschliche Zugideen zeigen.</p>
+            <h1>Du gibst vor. <span>Maia2 antwortet.</span></h1>
+            <p>Spiele beide Seiten selbst nach. Maia2 zeigt dir danach passende Antworten für die aktuelle Stellung.</p>
           </div>
           <div className="rating-badge">
             <span>MAIA2-STÄRKE</span>
@@ -323,7 +317,7 @@ function App() {
           <section className="board-card">
             <div className="board-card-head">
               <div>
-                <span className="eyebrow">DEINE PARTIE</span>
+                <span className="eyebrow">DEINE ANALYSE</span>
                 <h2>Spielbrett</h2>
               </div>
               <div className={`turn-chip ${game.turn() === "w" ? "white-turn" : "black-turn"}`}>
@@ -363,14 +357,14 @@ function App() {
             <section className="panel suggestion-panel">
               <div className="panel-heading">
                 <div>
-                  <span className="eyebrow">STELLUNGSANALYSE</span>
-                  <h2>Zugvorschläge</h2>
+                  <span className="eyebrow">MAIA2-ANTWORT</span>
+                  <h2>Antwort finden</h2>
                 </div>
                 <span className="sparkle">✦</span>
               </div>
-              <p className="panel-intro">Maia2 zeigt dir, welche Züge Spieler auf deinem eingestellten Niveau in dieser Stellung bevorzugen.</p>
+              <p className="panel-intro">Du bestimmst selbst die Züge von Weiß und Schwarz. Nach dem Gegnerzug zeigt Maia2 dir die wahrscheinlichsten Antworten für die Seite, die jetzt am Zug ist.</p>
               <button type="button" className="action-button" onClick={suggestMoves} disabled={busy || game.isGameOver()}>
-                {busy ? "Maia2 berechnet …" : "Züge vorschlagen"}
+                {busy ? "Maia2 analysiert …" : "Antwort finden"}
                 <span>→</span>
               </button>
 
@@ -406,16 +400,16 @@ function App() {
                     type="button"
                     className="play-suggestion"
                     onClick={playSuggestion}
-                    disabled={!activeSuggestion || game.turn() !== "w" || busy}
+                    disabled={!activeSuggestion || busy}
                   >
-                    Vorschlag auf dem Brett spielen
+                    Antwort auf dem Brett übernehmen
                   </button>
                 </div>
               ) : (
                 <div className="empty-analysis">
                   <div className="empty-icon">↗</div>
-                  <strong>Noch keine Analyse</strong>
-                  <span>Klicke auf „Züge vorschlagen“, um bis zu fünf Maia2-Züge zu sehen.</span>
+                  <strong>Bereit für deine Stellung</strong>
+                  <span>Ziehe beide Seiten selbst nach. Klicke danach auf „Antwort finden“, um bis zu fünf Maia2-Antworten zu erhalten.</span>
                 </div>
               )}
             </section>
@@ -467,7 +461,7 @@ function App() {
                   ))}
                 </div>
               ) : (
-                <p className="history-empty">Deine Partie beginnt mit dem ersten Zug.</p>
+                <p className="history-empty">Deine Stellung beginnt mit deinen eingetragenen Zügen.</p>
               )}
             </section>
           </aside>
