@@ -35,4 +35,6 @@ for (const file of ["stockfish-19-lite-single.js", "stockfish-19-lite-single.was
   await copyFile(resolve(stockfishSource, file), resolve(stockfishTarget, file));
 }
 
-console.log("Copied fenshot classifier and Stockfish 19 lite single-threaded assets.");
+await copyFile(resolve("node_modules/@scoriiu/fenshot/LICENSE"), resolve("public/models/FENSHOT-LICENSE"));
+await copyFile(resolve("node_modules/stockfish/Copying.txt"), resolve("public/stockfish/Copying.txt"));
+console.log("Copied fenshot classifier, Stockfish 19 lite assets, and their licenses.");
