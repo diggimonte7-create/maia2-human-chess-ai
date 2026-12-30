@@ -132,7 +132,7 @@ async function analyse(data) {
   const maia = await loadModel();
   const prediction = await maia.predict(data.fen, Number(data.eloSelf), Number(data.eloOppo));
   const ranked = rankMoves(data.fen, prediction.moves, data.style || "Balanced");
-  const suggestions = ranked.slice(0, 5).map(({ uci, san, p, styleP }) => ({ uci, san, p, styleP }));
+  const suggestions = ranked.slice(0, 1).map(({ uci, san, p, styleP }) => ({ uci, san, p, styleP }));
   const common = {
     requestId: data.requestId,
     fen: data.fen,
