@@ -69,6 +69,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .turn-chip.white-turn .turn-dot { background: #d5d9c9; }
 .turn-chip.black-turn .turn-dot { background: #89958a; }
 .board-frame { width: min(100%, 690px); margin: 0 auto; padding: 9px; border: 1px solid #35577c; border-radius: 11px; background: #1b3150; }
+.board-stage { position: relative; width: 100%; }
+.move-arrow { position: absolute; inset: 0; z-index: 8; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.move-arrow line { stroke: #0878f9; stroke-width: 13; stroke-linecap: round; opacity: .94; marker-end: url(#maia-arrowhead); filter: drop-shadow(0 1px 2px #071a33b8); }
 .board {
   width: 100%; aspect-ratio: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
   overflow: hidden; border-radius: 4px; border: 1px solid #456c95; box-shadow: 0 8px 26px #00000026;
