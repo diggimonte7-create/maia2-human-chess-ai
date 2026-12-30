@@ -1,5 +1,5 @@
 import * as ort from "onnxruntime-web";
-import { createMaia, eloCategory, sampleMove } from "@indiefoundry/maia2-onnx";
+import { createMaia, eloCategory } from "@indiefoundry/maia2-onnx";
 
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = "/ort/";
@@ -146,19 +146,12 @@ async function analyse(data) {
     return;
   }
 
-  const chosen = (data.style || "Balanced") === "Balanced"
-    ? sampleMove(prediction, { minP: 0.01 })
-    : sampleWeighted(ranked);
-  self.postMessage({ type: "move", ...common, move: chosen });
+
 }
 
 self.onmessage = async ({ data }) => {
   try {
-    if (data.type === "load") {
-      await loadModel();
-      return;
-    }
-    if (data.type === "suggest" || data.type === "move") {
+    if (data.type === "suggest") {
       await analyse(data);
     }
   } catch (error) {
