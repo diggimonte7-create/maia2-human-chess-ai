@@ -18,6 +18,13 @@ export function parseStockfishScore(line) {
   return null;
 }
 
+export function parseStockfishPv(line) {
+  const score = parseStockfishScore(line);
+  if (!score) return null;
+  const uci = String(line).match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/i)?.[1]?.toLowerCase();
+  return uci ? { ...score, uci } : null;
+}
+
 export function toleranceForElo(elo) {
   const rating = Math.min(2200, Math.max(1000, Number(elo) || 1500));
   return Math.round(130 - ((rating - 1000) / 1200) * 70);
@@ -36,8 +43,7 @@ export function chooseSafeMaiaCandidate(candidates, scores, elo = 1500, random =
     })
     .filter(Boolean);
 
-  // Never treat a partial Stockfish run as proof that a candidate is safe:
-  // an unscored move could be the true best move or contain a tactical refutation.
+  // Never treat a partial Stockfish run as proof that a candidate is safe.
   if (evaluated.length !== moves.length) {
     return { chosen: moves[0], engineCheck: null };
   }
