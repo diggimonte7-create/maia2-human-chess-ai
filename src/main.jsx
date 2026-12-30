@@ -411,6 +411,10 @@ function App() {
     if (!pending) return;
 
     const pv = pending.rootCandidate;
+    if (pending.timedOut) {
+      finishCandidateSearch(pending, null);
+      return;
+    }
     if (pv && !pending.candidates.some((move) => move.uci === pv.uci)) {
       const next = new Chess(pending.rootFen);
       const move = { from: pv.uci.slice(0, 2), to: pv.uci.slice(2, 4) };
@@ -461,6 +465,7 @@ function App() {
     clearTimeout(pending.timeout);
     clearTimeout(pending.stopTimeout);
     candidateSearchRef.current = null;
+    if (result && pending.candidates) result.candidates = pending.candidates;
     pending.resolve(result);
     evaluatePosition(gameRef.current);
   }
