@@ -20,3 +20,19 @@ for (const file of files) {
 }
 
 console.log("Copied ONNX Runtime Web JSEP and WASM assets to public/ort.");
+
+
+// Optional first-use assets for screenshot-to-position and Stockfish 19.
+const fenshotModel = resolve("node_modules/@scoriiu/fenshot/model/chess-tiles-v2.onnx");
+const modelTarget = resolve("public/models/chess-tiles-v2.onnx");
+await mkdir(resolve("public/models"), { recursive: true });
+await copyFile(fenshotModel, modelTarget);
+
+const stockfishSource = resolve("node_modules/stockfish/bin");
+const stockfishTarget = resolve("public/stockfish");
+await mkdir(stockfishTarget, { recursive: true });
+for (const file of ["stockfish-19-lite-single.js", "stockfish-19-lite-single.wasm"]) {
+  await copyFile(resolve(stockfishSource, file), resolve(stockfishTarget, file));
+}
+
+console.log("Copied fenshot classifier and Stockfish 19 lite single-threaded assets.");
