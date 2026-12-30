@@ -3,12 +3,12 @@
 A browser-based chess app using the Maia-2 rapid ONNX model. Maia2 inference runs locally in the browser through ONNX Runtime Web (WASM); no Python or local game server is required.
 
 ## Features
-- Play White against Maia2 as Black.
-- Ask Maia2 for up to five likely moves in the current position.
-- Select a suggestion to highlight it on the board, then play it with one click.
+- Manual analysis mode: enter legal moves for both White and Black to recreate any position or a full game.
+- After the opponent's move, ask Maia2 for up to five likely replies for the side to move.
+- Select a suggestion to highlight it on the board, then apply it without an automatic reply.
 - Adjust the model Elo input from 1000 to 2200.
 - Choose Balanced, Aggressive, Defensive, Positional, or Tactical move weighting.
-- Legal move entry, move history, undo, new game, PGN import and export.
+- Legal move entry, move history, one-ply undo, new game, PGN import and export.
 - Responsive layout and Sahne Staunton SVG pieces (MIT-0).
 - Best-effort browser cache for the model so repeat visits do not need to download it again.
 
