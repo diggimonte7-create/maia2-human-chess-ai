@@ -2,13 +2,11 @@ export function parseStockfishScore(line) {
   const value = String(line ?? "");
   if (!value.startsWith("info ")) return null;
 
-  const depth = Number(value.match(/\\bdepth (\\d+)/)?.[1] || 0);
-  const centipawns = value.match(/\\bscore cp (-?\\d+)/);
-  if (centipawns) {
-    return { scoreCp: Number(centipawns[1]), depth };
-  }
+  const depth = Number(value.match(/\bdepth (\d+)/)?.[1] || 0);
+  const centipawns = value.match(/\bscore cp (-?\d+)/);
+  if (centipawns) return { scoreCp: Number(centipawns[1]), depth };
 
-  const mate = value.match(/\\bscore mate (-?\\d+)/);
+  const mate = value.match(/\bscore mate (-?\d+)/);
   if (mate) {
     const distance = Number(mate[1]);
     const scoreCp = distance === 0
@@ -38,7 +36,9 @@ export function chooseSafeMaiaCandidate(candidates, scores, elo = 1500, random =
     })
     .filter(Boolean);
 
-  if (!evaluated.length) {
+  // Never treat a partial Stockfish run as proof that a candidate is safe:
+  // an unscored move could be the true best move or contain a tactical refutation.
+  if (evaluated.length !== moves.length) {
     return { chosen: moves[0], engineCheck: null };
   }
 
