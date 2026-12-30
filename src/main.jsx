@@ -461,10 +461,6 @@ function App() {
                 <div className={"board" + (boardFlipped ? " is-flipped" : "")}>{board}</div>
                 {highlightedMove && (() => {
                   const fileIndex = (square) => FILES.indexOf(square[0]);
-                  const point = (square) => ({
-                    x: (fileIndex(square) + (boardFlipped ? 0 : 0)),
-                    y: 0,
-                  });
                   const fromFile = fileIndex(highlightedMove.uci.slice(0, 2));
                   const fromRank = Number(highlightedMove.uci[1]);
                   const toFile = fileIndex(highlightedMove.uci.slice(2, 4));
