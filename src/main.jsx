@@ -426,8 +426,8 @@ function App() {
         pending.candidates.push({
           uci: pv.uci,
           san: played.san,
-          p: 0.06,
-          styleP: 0.06,
+          p: 0.12,
+          styleP: 0.12,
           source: "stockfish",
         });
         // Evaluate this discovered move from the child position too, so its
@@ -602,7 +602,7 @@ function App() {
   }
 
   async function importScreenshot(file) {
-    if (!file) return;
+    if (!file || busy) return;
     setScanBusy(true);
     setScanMessage("Schachbrett wird erkannt …");
     try {
@@ -648,7 +648,7 @@ function App() {
   }
 
   function importPgn() {
-    if (!pgn.trim()) return;
+    if (busy || !pgn.trim()) return;
     try {
       requestIdRef.current += 1;
       const next = new Chess();
@@ -830,7 +830,7 @@ function App() {
                 <textarea value={pgn} onChange={(event) => setPgn(event.target.value)} placeholder="PGN hier einfügen …" />
                 <div className="pgn-actions">
                   <button type="button" className="tool-button" onClick={() => setShowPgn(false)}>Abbrechen</button>
-                  <button type="button" className="action-button small" onClick={importPgn}>Partie laden</button>
+                  <button type="button" className="action-button small" onClick={importPgn} disabled={busy}>Partie laden</button>
                 </div>
               </div>
             )}
@@ -855,7 +855,7 @@ function App() {
               <label className="scan-upload" htmlFor="board-screenshot">
                 <span>{scanBusy ? "Erkenne Stellung …" : "Bild auswählen"}</span><small>PNG, JPG oder WebP</small>
               </label>
-              <input id="board-screenshot" className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" disabled={scanBusy} onChange={(event) => importScreenshot(event.target.files?.[0])} />
+              <input id="board-screenshot" className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" disabled={scanBusy || busy} onChange={(event) => importScreenshot(event.target.files?.[0])} />
               <p className="scan-message" aria-live="polite">{scanMessage}</p>
             </section>
 
