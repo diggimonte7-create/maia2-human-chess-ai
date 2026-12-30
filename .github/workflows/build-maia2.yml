@@ -1,0 +1,53 @@
+name: Build Maia2 browser model
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-maia2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Maia2 exporter
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "maia2==0.11.0" "onnx==1.23.1" "onnxruntime==1.30.0" onnxscript
+
+      - name: Export rapid model
+        run: |
+          git clone --depth 1 https://github.com/IndieFoundry/maia2-onnx.git /tmp/maia2-onnx
+          cd /tmp/maia2-onnx
+          python python/export_onnx.py rapid
+          mkdir -p "$GITHUB_WORKSPACE/public/models"
+          cp models/maia2-rapid.fp16.onnx "$GITHUB_WORKSPACE/public/models/"
+          cp NOTICE "$GITHUB_WORKSPACE/public/models/NOTICE"
+
+      - name: Commit model to app repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/models/maia2-rapid.fp16.onnx public/models/NOTICE
+          if git diff --cached --quiet; then
+            echo "Model is already up to date."
+          else
+            git commit -m "Add exported Maia2 rapid browser model"
+            git push
+          fi
