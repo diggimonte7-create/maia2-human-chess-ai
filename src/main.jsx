@@ -157,7 +157,7 @@ function App() {
   function loadModel() {
     if (!workerRef.current || busy || modelReady) return;
     setModelStatus("Wird geladen …");
-    setStatus("Der erste Download ist ungefähr 42 MB groß. Danach bleibt Maia2 im Browser-Cache.");
+    setStatus("Beim ersten Start werden ungefähr 50 MB geladen (Modell plus WASM-Runtime). Danach bleibt das Modell im Browser-Cache.");
     workerRef.current.postMessage({ type: "load" });
   }
 
@@ -475,7 +475,7 @@ function App() {
 
         <footer className="footer">
           <span>MAIA2 HUMAN CHESS</span>
-          <span>Lokale Berechnung im Browser · Erstdownload ca. 42 MB</span>
+          <span>Lokale Berechnung im Browser · Erststart ca. 50 MB</span>
           <span>Figuren: Sahne · MIT-0</span>
         </footer>
       </main>
