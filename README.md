@@ -1,16 +1,40 @@
 # Maia2 Human Chess AI
 
-A browser-based, local-first chess interface for Maia2 experiments.
+A browser-based chess app using the Maia-2 rapid ONNX model. Maia2 inference runs locally in the browser through ONNX Runtime Web (WASM); no Python or local game server is required.
 
-## Status
-- [x] Responsive chessboard with legal move entry
-- [x] Elo and style controls
-- [x] PGN import/export
-- [ ] Maia2 ONNX model loading and inference
-- [ ] Human-like move sampling and style-aware reranking
-- [ ] Offline model caching and post-game analysis
+## Features
+- Play White against Maia2 as Black.
+- Ask Maia2 for up to five likely moves in the current position.
+- Select a suggestion to highlight it on the board, then play it with one click.
+- Adjust the model Elo input from 1000 to 2200.
+- Choose Balanced, Aggressive, Defensive, Positional, or Tactical move weighting.
+- Legal move entry, move history, undo, new game, PGN import and export.
+- Responsive layout and Sahne Staunton SVG pieces (MIT-0).
+- Best-effort browser cache for the model so repeat visits do not need to download it again.
 
-**Important:** this first version is a UI scaffold. It does not yet make AI moves; Maia2 inference will be enabled only after the browser model pipeline is integrated and tested.
+## Model details
+The app loads `public/models/maia2-rapid.fp16.onnx` (about 42.5 MB) with ONNX Runtime Web in a Web Worker. The model was exported from Maia-2 rapid weights using the `maia2-onnx` project. The npm package provides the encoder, decoder and sampler; it does not include the ONNX model file.
 
-## Optional local development
-`npm install` then `npm run dev`. The planned hosted version will not require local installation.
+Maia2 returns a probability distribution over legal moves for its Elo conditioning categories. Elo settings are mapped to 11 categories: below 1100 maps to category 0, each 100 Elo from 1100 to 2000 maps to categories 1–10, and 2000+ maps to category 10. Consequently, the slider is a conditioning input, not a calibrated promise of playing strength.
+
+The style presets lightly rerank Maia2's move distribution using transparent chess-motif weights. They are not independent chess engines, and the probabilities shown are Maia2's original policy probabilities, not an objective evaluation of the position.
+
+## Development
+Hosted use does not require local setup. For optional local development:
+
+```bash
+npm install
+npm run dev
+```
+
+Production build:
+
+```bash
+npm run build
+```
+
+The build script copies the ONNX Runtime Web WASM runtime assets into `public/ort/`.
+
+## Asset licenses
+- Maia-2 model export and attribution: see `public/models/NOTICE`.
+- Sahne chess pieces: MIT No Attribution (MIT-0), see `public/pieces/sahne/LICENSE`.
