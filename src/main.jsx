@@ -28,6 +28,9 @@ function App() {
   const [game, setGame] = useState(() => new Chess());
   const workerRef = useRef(null);
   const stockfishRef = useRef(null);
+  const engineReadyRef = useRef(false);
+  const gameRef = useRef(game);
+  gameRef.current = game;
   const recognizerRef = useRef(null);
   const evalTurnRef = useRef("w");
   const requestIdRef = useRef(0);
@@ -103,8 +106,9 @@ function App() {
       const line = String(data || "");
       if (line === "uciok") engine.postMessage("isready");
       if (line === "readyok") {
+        engineReadyRef.current = true;
         setEngineStatus("Stockfish 19 bereit");
-        evaluatePosition(game);
+        evaluatePosition(gameRef.current);
       }
       if (line.startsWith("info ") && line.includes(" score ")) {
         const depth = Number(line.match(/\\bdepth (\\d+)/)?.[1] || 0);
@@ -122,7 +126,7 @@ function App() {
     };
     engine.onerror = () => setEngineStatus("Stockfish konnte nicht geladen werden");
     engine.postMessage("uci");
-    return () => { engine.terminate(); stockfishRef.current = null; };
+    return () => { engine.terminate(); stockfishRef.current = null; engineReadyRef.current = false; };
   }, []);
 
   useEffect(() => {
@@ -276,7 +280,7 @@ function App() {
 
   function evaluatePosition(position) {
     const engine = stockfishRef.current;
-    if (!engine || position.isGameOver()) return;
+    if (!engine || !engineReadyRef.current || position.isGameOver()) return;
     evalTurnRef.current = position.turn();
     setEngineScore(null);
     setEngineStatus("Stockfish 19 analysiert …");
