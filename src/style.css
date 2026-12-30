@@ -77,6 +77,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   appearance: none; position: relative; display: grid; place-items: center; min-width: 0; aspect-ratio: 1;
   border: 0; margin: 0; padding: 0; overflow: hidden;
 }
+.square[draggable="true"] { cursor: grab; }
+.square[draggable="true"]:active { cursor: grabbing; }
 .square.light { background: #eee7d7; }
 .square.dark { background: #829b76; }
 .square:hover { filter: brightness(1.055); }
@@ -102,6 +104,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   pointer-events: none;
 }
 .rank-label { top: 5px; left: 5px; }
+.rank-label.on-right { left: auto; right: 5px; }
 .file-label { right: 5px; bottom: 4px; }
 .square.dark .rank-label, .square.dark .file-label { color: #eef0df; }
 .board-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 15px 0 0; }
@@ -134,6 +137,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   background: #c0d49a; color: #182319; font-size: 12px; font-weight: 800;
 }
 .action-button:hover:not(:disabled) { background: #d1e1b0; }
+.action-button.secondary-action {
+  border-color: #465d49; background: #223328; color: #d8e4d7;
+}
+.action-button.secondary-action:hover:not(:disabled) { background: #2b4031; }
 .action-button span { font-size: 17px; font-weight: 500; }
 .action-button.small { width: auto; min-height: 34px; padding: 0 12px; font-size: 11px; }
 .load-link { display: block; margin: 9px auto 0; padding: 3px 6px; border: 0; background: none; color: #b4c49c; font-size: 10px; text-decoration: underline; text-underline-offset: 3px; }
@@ -166,6 +173,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .empty-icon { display: grid; place-items: center; width: 27px; height: 27px; margin-bottom: 8px; border-radius: 50%; background: #283a29; color: #c2d69b; font-size: 17px; }
 .empty-analysis strong { font-size: 11px; }
 .empty-analysis span { max-width: 240px; margin-top: 4px; color: #8fa093; font-size: 10px; line-height: 1.5; }
+.thinking-indicator { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 1px 0 9px; }
+.thinking-indicator span {
+  width: 7px; height: 7px; border-radius: 50%; background: #c4d69a;
+  animation: maia-pulse 1s ease-in-out infinite;
+}
+.thinking-indicator span:nth-child(2) { animation-delay: .14s; }
+.thinking-indicator span:nth-child(3) { animation-delay: .28s; }
+@keyframes maia-pulse {
+  0%, 60%, 100% { opacity: .35; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-4px); }
+}
 .control-label { display: flex; justify-content: space-between; align-items: center; color: #a9b8aa; font-size: 10px; font-weight: 600; }
 .control-label strong { color: #e0eadb; font-size: 12px; }
 .elo-range { display: block; width: 100%; margin: 14px 0 5px; accent-color: #c1d69a; cursor: pointer; }
@@ -208,6 +226,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .turn-chip { padding: 6px 8px; font-size: 8px; }
   .rank-label, .file-label { font-size: 7px; }
   .rank-label { top: 3px; left: 3px; }
+  .rank-label.on-right { left: auto; right: 3px; }
   .file-label { right: 3px; bottom: 3px; }
   .target-ring { border-width: 3px; }
   .board-tools { gap: 5px; }
