@@ -13,7 +13,9 @@
     "chess.js": "^1.4.0",
     "onnxruntime-web": "^1.22.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@scoriiu/fenshot": "^0.1.6",
+    "stockfish": "19.0.2"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.4.1",
