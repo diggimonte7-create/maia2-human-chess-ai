@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Chess } from "chess.js";
-import { chooseSafeMaiaCandidate, parseStockfishScore } from "./candidate-policy.js";
+import { chooseSafeMaiaCandidate, parseStockfishPv, parseStockfishScore } from "./candidate-policy.js";
 import { createRecognizer, resolveOrientation, placementToFen } from "@scoriiu/fenshot";
 import "./style.css";
 
@@ -82,7 +82,7 @@ function App() {
         setSuggestedFen(data.fen);
         setStatus("Maia2 hat " + candidates.length + " Kandidaten gefunden. Stockfish prüft sie auf taktische Widerlegungen …");
         checkMaiaCandidates(data.fen, candidates)
-          .then((scores) => finalizeMaiaSuggestion(data, candidates, scores))
+          .then((scores) => finalizeMaiaSuggestion(data, scores?.candidates || candidates, scores))
           .catch(() => finalizeMaiaSuggestion(data, candidates, null));
         return;
       }
@@ -355,6 +355,13 @@ function App() {
         const pending = candidateSearchRef.current;
         if (!pending) return;
         if (line.startsWith("info ")) {
+          if (pending.phase === "root") {
+            const pv = parseStockfishPv(line);
+            if (pv && (!pending.rootCandidate || pv.depth >= pending.rootCandidate.depth)) {
+              pending.rootCandidate = pv;
+            }
+            return;
+          }
           const score = parseStockfishScore(line);
           if (score) {
             pending.lastScoreCp = score.scoreCp;
@@ -363,7 +370,8 @@ function App() {
           return;
         }
         if (line.startsWith("bestmove")) {
-          finishCandidateEngineStep();
+          if (pending.phase === "root") finishCandidateRootStep();
+          else finishCandidateEngineStep();
         }
       };
 
@@ -396,6 +404,41 @@ function App() {
       throw error;
     });
     return candidateEngineInitRef.current;
+  }
+
+  function finishCandidateRootStep() {
+    const pending = candidateSearchRef.current;
+    if (!pending) return;
+
+    const pv = pending.rootCandidate;
+    if (pv && !pending.candidates.some((move) => move.uci === pv.uci)) {
+      const next = new Chess(pending.rootFen);
+      const move = { from: pv.uci.slice(0, 2), to: pv.uci.slice(2, 4) };
+      if (pv.uci.length > 4) move.promotion = pv.uci[4];
+      let played = null;
+      try { played = next.move(move); } catch {}
+      if (played) {
+        // This is a low-weight discovery candidate, not a replacement for Maia2.
+        pending.candidates.push({
+          uci: pv.uci,
+          san: played.san,
+          p: 0.06,
+          styleP: 0.06,
+          source: "stockfish",
+        });
+        pending.scores.set(pv.uci, { scoreCp: pv.scoreCp, depth: pv.depth });
+      }
+    }
+
+    pending.phase = "maia";
+    if (!pending.moves.length) {
+      finishCandidateSearch(
+        pending,
+        pending.scores.size === pending.candidates.length ? pending.scores : null,
+      );
+      return;
+    }
+    startCandidateEngineStep();
   }
 
   function startCandidateEngineStep() {
@@ -477,6 +520,10 @@ function App() {
       stockfishRef.current?.postMessage("stop");
       setEngineStatus("Stockfish prüft Maia2-Kandidaten …");
       const pending = {
+        phase: "root",
+        rootFen: fen,
+        rootCandidate: null,
+        candidates: shortlist.map((candidate) => ({ ...candidate })),
         moves,
         index: 0,
         lastScoreCp: null,
@@ -501,7 +548,9 @@ function App() {
           finishCandidateSearch(pending, pending.scores.size >= 3 ? pending.scores : null);
         }, 1500);
       }, 15000);
-      startCandidateEngineStep();
+      setEngineStatus("Stockfish sucht eine zusätzliche taktische Idee …");
+      engine.postMessage("position fen " + fen);
+      engine.postMessage("go depth 8");
     })).catch(() => null);
   }
 
@@ -523,8 +572,8 @@ function App() {
     if (selection.engineCheck) {
       const check = selection.engineCheck;
       setStatus(
-        "Stockfish prüfte " + check.checked + " Maia2-Kandidaten (Tiefe " + check.depth + "); " +
-        check.safeCount + " lagen innerhalb von " + check.toleranceCp + " cp. Maia2-Stil und Wahrscheinlichkeit bleiben berücksichtigt."
+        "Stockfish prüfte " + check.checked + " Maia2- und Stockfish-Kandidaten (Tiefe " + check.depth + "); " +
+        check.safeCount + " lagen innerhalb von " + check.toleranceCp + " cp. Maia2 bleibt bei der Auswahl gewichtet."
       );
     } else {
       setStatus("Maia2-Vorschlag bereit. Die zusätzliche Stockfish-Kandidatenprüfung war nicht verfügbar.");
@@ -839,11 +888,11 @@ function App() {
                     <span className="move-rank">1</span>
                     <span className="move-notation">
                       <strong>{visibleSuggestions[0].san}</strong>
-                      <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)} · Pfeil auf dem Brett</small>
+                      <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)} · {visibleSuggestions[0].source === "stockfish" ? "taktischer Engine-Kandidat" : "Maia2-Kandidat"}</small>
                     </span>
                     <span className="move-probability">{(visibleSuggestions[0].p * 100).toFixed(1)}<small>%</small></span>
                   </div>
-                  <div className="probability-note">{lastThink?.engineCheck ? "Maia2-Wahrscheinlichkeit · Stockfish-Abstand zum besten geprüften Kandidaten: " + ((visibleSuggestions[0].engineLossCp || 0) / 100).toFixed(2) + " Bauern." : "Maia2-Wahrscheinlichkeit; die zusätzliche Stockfish-Prüfung war nicht verfügbar."}</div>
+                  <div className="probability-note">{visibleSuggestions[0].source === "stockfish" ? "Zusätzlicher Stockfish-Kandidat mit geringer Auswahlgewichtung; keine Maia2-Wahrscheinlichkeit." : lastThink?.engineCheck ? "Maia2-Wahrscheinlichkeit · Stockfish-Abstand zum besten geprüften Kandidaten: " + ((visibleSuggestions[0].engineLossCp || 0) / 100).toFixed(2) + " Bauern." : "Maia2-Wahrscheinlichkeit; die zusätzliche Stockfish-Prüfung war nicht verfügbar."}</div>
                   <button type="button" className="play-suggestion" onClick={playSuggestion} disabled={!activeSuggestion}>
                     Zug übernehmen
                   </button>
