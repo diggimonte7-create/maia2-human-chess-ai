@@ -1,11 +1,11 @@
 {
   "name": "maia2-human-chess-ai",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/copy-ort-assets.mjs && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
