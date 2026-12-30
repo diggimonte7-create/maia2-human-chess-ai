@@ -13,6 +13,16 @@ const STYLE_OPTIONS = [
   ["Tactical", "Taktisch"],
 ];
 
+function cloneGame(position) {
+  const copy = new Chess();
+  const pgn = position.pgn();
+  if (pgn.trim()) {
+    copy.loadPgn(pgn);
+    return copy;
+  }
+  return position.fen() === copy.fen() ? copy : new Chess(position.fen());
+}
+
 function App() {
   const [game, setGame] = useState(() => new Chess());
   const gameRef = useRef(game);
@@ -57,7 +67,7 @@ function App() {
         setActiveSuggestion(data.suggestions?.[0] || null);
         setLastThink({ ms: data.elapsedMs, bucket: data.eloCategory });
         setBusy(false);
-        setStatus("Antworten berechnet. Wähle aus, welchen Zug du spielen möchtest.");
+        setStatus("Vorschlag fertig. Du kannst ihn übernehmen oder selbst einen anderen Zug spielen.");
         return;
       }
 
@@ -164,17 +174,21 @@ function App() {
     if (!workerRef.current || busy || modelReady) return;
     setModelStatus("Wird geladen …");
     setStatus("Beim ersten Start werden ungefähr 50 MB geladen (Modell plus WASM-Runtime). Danach bleibt das Modell im Browser-Cache.");
-    workerRef.current.postMessage({ type: "load" });
+    requestMaia("suggest", game);
   }
 
   function makeMove(from, to) {
     if (game.isGameOver() || busy) return false;
     const piece = game.get(from);
     if (!piece || piece.color !== game.turn()) return false;
-    const next = new Chess(game.fen());
+    const next = cloneGame(game);
     try {
       const played = next.move({ from, to, promotion: "q" });
       if (!played) return false;
+      if (next.isGameOver()) {
+        refresh(next, played.san + " · Partie beendet.");
+        return true;
+      }
       refresh(next, played.san + " eingetragen. Maia2 sucht den nächsten Zug …");
       requestMaia("suggest", next);
       return true;
@@ -218,7 +232,7 @@ function App() {
   function undo() {
     if (busy) return;
     requestIdRef.current += 1;
-    const next = new Chess(game.fen());
+    const next = cloneGame(game);
     if (next.history().length) next.undo();
     refresh(next, "Zug zurückgenommen. Maia2 aktualisiert den Vorschlag …");
     setBusy(false);
@@ -231,13 +245,17 @@ function App() {
 
   function playSuggestion() {
     if (!activeSuggestion || busy || suggestedFen !== game.fen()) return;
-    const next = new Chess(game.fen());
+    const next = cloneGame(game);
     const played = next.move({
       from: activeSuggestion.uci.slice(0, 2),
       to: activeSuggestion.uci.slice(2, 4),
       promotion: activeSuggestion.uci[4] || "q",
     });
     if (!played) return;
+    if (next.isGameOver()) {
+      refresh(next, "Vorschlag übernommen · Partie beendet.");
+      return;
+    }
     refresh(next, "Vorschlag übernommen. Maia2 berechnet direkt die Antwort für die neue Stellung …");
     requestMaia("suggest", next);
   }
@@ -457,7 +475,7 @@ function App() {
                 <span>Spielstärke</span>
                 <strong>{elo} ELO</strong>
               </label>
-              <input id="elo-range" className="elo-range" type="range" min="1000" max="2200" step="100" value={elo} onChange={(event) => { const value = Number(event.target.value); setElo(value); requestMaia("suggest", game, { elo: value }); }} disabled={busy} />
+              <input id="elo-range" className="elo-range" type="range" min="1000" max="2200" step="100" value={elo} onChange={(event) => setElo(Number(event.target.value))} disabled={busy} />
               <div className="range-labels"><span>1.000</span><span>2.200</span></div>
 
               <div className="control-label style-label"><span>Spielstil</span></div>
@@ -467,7 +485,7 @@ function App() {
                     type="button"
                     key={value}
                     className={style === value ? "style-chip active" : "style-chip"}
-                    onClick={() => { setStyle(value); requestMaia("suggest", game, { style: value }); }}
+                    onClick={() => setStyle(value)}
                     disabled={busy}
                   >
                     {label}
