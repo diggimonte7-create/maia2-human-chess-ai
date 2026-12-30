@@ -280,6 +280,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   position: absolute; z-index: 1; right: 0; bottom: 0; left: 0;
   display: block; background: #f2f5fa; transition: height .3s ease;
 }
+.evaluation-bar-vertical.is-flipped span { top: 0; bottom: auto; }
 .evaluation-meta {
   min-height: 12px; color: #8ea8c7; font-size: 8px; font-weight: 800;
   letter-spacing: .5px; text-align: center;
