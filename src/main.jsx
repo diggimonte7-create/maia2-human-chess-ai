@@ -19,6 +19,7 @@ function App() {
   const workerRef = useRef(null);
   const requestIdRef = useRef(0);
   const [selected, setSelected] = useState(null);
+  const [boardFlipped, setBoardFlipped] = useState(false);
   const [elo, setElo] = useState(1500);
   const [style, setStyle] = useState("Balanced");
   const [status, setStatus] = useState("Ziehe beide Seiten selbst. Nach dem Gegnerzug klickst du auf „Antwort finden“.");
@@ -99,6 +100,7 @@ function App() {
       setStatus("Maia2-Worker: " + (event.message || "Unbekannter Fehler"));
     };
 
+    requestMaia("suggest", game);
     return () => worker.terminate();
   }, []);
 
@@ -134,21 +136,27 @@ function App() {
     if (message) setStatus(message);
   }
 
-  function requestMaia(type, position) {
-    if (!workerRef.current || position.isGameOver()) return;
+  function requestMaia(type, position, overrides = {}) {
+    if (!workerRef.current || position.isGameOver()) {
+      setBusy(false);
+      return;
+    }
     const requestId = ++requestIdRef.current;
     setBusy(true);
     setSuggestions([]);
     setSuggestedFen("");
     setActiveSuggestion(null);
-    setStatus("Maia2 analysiert die Stellung und sucht passende Antworten für die Seite am Zug …");
+    setSelected(null);
+    setStatus("Maia2 berechnet den passenden Zug …");
+    const eloValue = overrides.elo ?? elo;
+    const styleValue = overrides.style ?? style;
     workerRef.current.postMessage({
-      type,
+      type: "suggest",
       requestId,
       fen: position.fen(),
-      eloSelf: elo,
-      eloOppo: elo,
-      style,
+      eloSelf: eloValue,
+      eloOppo: eloValue,
+      style: styleValue,
     });
   }
 
@@ -159,30 +167,52 @@ function App() {
     workerRef.current.postMessage({ type: "load" });
   }
 
+  function makeMove(from, to) {
+    if (game.isGameOver() || busy) return false;
+    const piece = game.get(from);
+    if (!piece || piece.color !== game.turn()) return false;
+    const next = new Chess(game.fen());
+    try {
+      const played = next.move({ from, to, promotion: "q" });
+      if (!played) return false;
+      refresh(next, played.san + " eingetragen. Maia2 sucht den nächsten Zug …");
+      requestMaia("suggest", next);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function clickSquare(square) {
     if (game.isGameOver() || busy) return;
-
-    if (selected && legalTargets.includes(square)) {
-      const next = new Chess(game.fen());
-      try {
-        next.move({ from: selected, to: square, promotion: "q" });
-        refresh(next, "Zug eingetragen. Gib den nächsten Zug selbst ein oder lass Maia2 jetzt eine Antwort finden.");
-        return;
-      } catch {
-        // Keep the current position when a move is rejected.
-      }
-    }
-
+    if (selected && legalTargets.includes(square) && makeMove(selected, square)) return;
     const piece = game.get(square);
     if (piece?.color === game.turn()) setSelected(square);
     else setSelected(null);
   }
 
+  function handleDragStart(event, square, piece) {
+    if (busy || game.isGameOver() || !piece || piece.color !== game.turn()) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", square);
+    setSelected(square);
+  }
+
+  function handleDrop(event, to) {
+    event.preventDefault();
+    const from = event.dataTransfer.getData("text/plain");
+    if (from) makeMove(from, to);
+  }
+
   function reset() {
     requestIdRef.current += 1;
     const next = new Chess();
-    refresh(next, "Neue Analyse. Du kannst beide Seiten selbst ziehen.");
+    refresh(next, "Neue Partie. Maia2 berechnet den ersten Vorschlag …");
     setBusy(false);
+    requestMaia("suggest", next);
   }
 
   function undo() {
@@ -190,8 +220,9 @@ function App() {
     requestIdRef.current += 1;
     const next = new Chess(game.fen());
     if (next.history().length) next.undo();
-    refresh(next, "Zug zurückgenommen.");
+    refresh(next, "Zug zurückgenommen. Maia2 aktualisiert den Vorschlag …");
     setBusy(false);
+    requestMaia("suggest", next);
   }
 
   function suggestMoves() {
@@ -207,7 +238,8 @@ function App() {
       promotion: activeSuggestion.uci[4] || "q",
     });
     if (!played) return;
-    refresh(next, "Maia2-Vorschlag übernommen. Du kannst jetzt den nächsten Zug selbst eingeben.");
+    refresh(next, "Vorschlag übernommen. Maia2 berechnet direkt die Antwort für die neue Stellung …");
+    requestMaia("suggest", next);
   }
 
   function exportPgn() {
@@ -226,9 +258,10 @@ function App() {
       requestIdRef.current += 1;
       const next = new Chess();
       next.loadPgn(pgn);
-      refresh(next, "PGN geladen. Du kannst die Stellung jetzt analysieren.");
+      refresh(next, "PGN geladen. Maia2 berechnet einen Vorschlag für diese Stellung …");
       setBusy(false);
       setShowPgn(false);
+      requestMaia("suggest", next);
     } catch {
       setStatus("PGN konnte nicht gelesen werden. Bitte prüfe das Format.");
     }
@@ -237,7 +270,7 @@ function App() {
   const board = [];
   for (let row = 0; row < 8; row += 1) {
     for (let col = 0; col < 8; col += 1) {
-      const square = FILES[col] + (8 - row);
+      const square = boardFlipped ? FILES[7 - col] + (row + 1) : FILES[col] + (8 - row);
       const piece = game.get(square);
       const isLight = (row + col) % 2 === 0;
       const isTarget = legalTargets.includes(square);
@@ -261,6 +294,10 @@ function App() {
           className={className}
           onClick={() => clickSquare(square)}
           aria-label={square + (piece ? ", " + (piece.color === "w" ? "weiß " : "schwarz ") + PIECE_NAME[piece.type] : "")}
+          draggable={Boolean(piece) && !busy && piece.color === game.turn()}
+          onDragStart={(event) => handleDragStart(event, square, piece)}
+          onDragOver={(event) => { if (!busy) event.preventDefault(); }}
+          onDrop={(event) => handleDrop(event, square)}
         >
           {piece && (
             <img
@@ -272,8 +309,8 @@ function App() {
           )}
           {isTarget && !piece && <span className="target-dot" />}
           {isTarget && piece && <span className="target-ring" />}
-          {col === 0 && <small className="rank-label">{8 - row}</small>}
-          {row === 7 && <small className="file-label">{FILES[col]}</small>}
+          {(boardFlipped ? col === 7 : col === 0) && <small className={"rank-label" + (boardFlipped ? " on-right" : "")}>{square[1]}</small>}
+          {row === 7 && <small className="file-label">{square[0]}</small>}
         </button>
       );
     }
@@ -327,12 +364,13 @@ function App() {
             </div>
 
             <div className="board-frame">
-              <div className="board">{board}</div>
+              <div className={"board" + (boardFlipped ? " is-flipped" : "")}>{board}</div>
             </div>
 
             <div className="board-tools">
               <button type="button" className="tool-button" onClick={undo} disabled={busy || game.history().length === 0}>↶ <span>Zurück</span></button>
-              <button type="button" className="tool-button" onClick={reset}>＋ <span>Neue Partie</span></button>
+              <button type="button" className="tool-button" onClick={() => setBoardFlipped(value => !value)} aria-label="Brett drehen">↻ <span>Brett drehen</span></button>
+              <button type="button" className="tool-button" onClick={reset} disabled={busy}>＋ <span>Neue Partie</span></button>
               <button type="button" className="tool-button" onClick={exportPgn}>↓ <span>PGN export</span></button>
               <button type="button" className="tool-button" onClick={() => setShowPgn(v => !v)}>⇧ <span>PGN import</span></button>
             </div>
@@ -362,10 +400,10 @@ function App() {
                 </div>
                 <span className="sparkle">✦</span>
               </div>
-              <p className="panel-intro">Du bestimmst selbst die Züge von Weiß und Schwarz. Nach dem Gegnerzug zeigt Maia2 dir die wahrscheinlichsten Antworten für die Seite, die jetzt am Zug ist.</p>
-              <button type="button" className="action-button" onClick={suggestMoves} disabled={busy || game.isGameOver()}>
-                {busy ? "Maia2 analysiert …" : "Antwort finden"}
-                <span>→</span>
+              <p className="panel-intro">Du ziehst beide Seiten selbst. Nach jedem Zug berechnet Maia2 automatisch genau eine passende Antwort für die Seite am Zug.</p>
+              <button type="button" className="action-button secondary-action" onClick={suggestMoves} disabled={busy || game.isGameOver()}>
+                {busy ? "Maia2 berechnet …" : "Vorschlag neu berechnen"}
+                <span>↻</span>
               </button>
 
               {!modelReady && (
@@ -374,42 +412,36 @@ function App() {
                 </button>
               )}
 
-              {visibleSuggestions.length > 0 ? (
+              {busy ? (
+                <div className="empty-analysis is-thinking" aria-live="polite">
+                  <div className="thinking-indicator"><span /><span /><span /></div>
+                  <strong>Maia2 denkt nach</strong>
+                  <span>Der Zug wird erst angezeigt, wenn die Berechnung abgeschlossen ist.</span>
+                </div>
+              ) : visibleSuggestions[0] ? (
                 <div className="suggestion-results">
                   <div className="results-caption">
-                    <span>TOP-ZÜGE</span>
-                    <span>{lastThink ? `${lastThink.ms} ms · Elo-Stufe ${lastThink.bucket}` : ""}</span>
+                    <span>MAIA2-VORSCHLAG</span>
+                    <span>{lastThink ? lastThink.ms + " ms · Elo-Stufe " + lastThink.bucket : ""}</span>
                   </div>
-                  {visibleSuggestions.map((move, index) => (
-                    <button
-                      type="button"
-                      key={move.uci}
-                      className={`suggestion-row ${activeSuggestion?.uci === move.uci ? "active" : ""}`}
-                      onClick={() => setActiveSuggestion(move)}
-                    >
-                      <span className="move-rank">{index + 1}</span>
-                      <span className="move-notation">
-                        <strong>{move.san}</strong>
-                        <small>{move.uci.slice(0, 2)} → {move.uci.slice(2, 4)}</small>
-                      </span>
-                      <span className="move-probability">{(move.p * 100).toFixed(1)}<small>%</small></span>
-                    </button>
-                  ))}
-                  <div className="probability-note">Maia2-Wahrscheinlichkeit · Zugreihenfolge kann vom gewählten Stil beeinflusst werden.</div>
-                  <button
-                    type="button"
-                    className="play-suggestion"
-                    onClick={playSuggestion}
-                    disabled={!activeSuggestion || busy}
-                  >
-                    Antwort auf dem Brett übernehmen
+                  <div className="suggestion-row active">
+                    <span className="move-rank">1</span>
+                    <span className="move-notation">
+                      <strong>{visibleSuggestions[0].san}</strong>
+                      <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)}</small>
+                    </span>
+                    <span className="move-probability">{(visibleSuggestions[0].p * 100).toFixed(1)}<small>%</small></span>
+                  </div>
+                  <div className="probability-note">Maia2-Wahrscheinlichkeit für diesen Zug, keine Engine-Bewertung.</div>
+                  <button type="button" className="play-suggestion" onClick={playSuggestion} disabled={!activeSuggestion}>
+                    Zug übernehmen
                   </button>
                 </div>
               ) : (
                 <div className="empty-analysis">
                   <div className="empty-icon">↗</div>
-                  <strong>Bereit für deine Stellung</strong>
-                  <span>Ziehe beide Seiten selbst nach. Klicke danach auf „Antwort finden“, um bis zu fünf Maia2-Antworten zu erhalten.</span>
+                  <strong>{game.isGameOver() ? "Partie beendet" : "Noch kein Vorschlag"}</strong>
+                  <span>{game.isGameOver() ? "Diese Stellung ist abgeschlossen." : "Ziehe eine Figur oder spiele per Klick. Maia2 schlägt automatisch den nächsten Zug vor."}</span>
                 </div>
               )}
             </section>
@@ -425,7 +457,7 @@ function App() {
                 <span>Spielstärke</span>
                 <strong>{elo} ELO</strong>
               </label>
-              <input id="elo-range" className="elo-range" type="range" min="1000" max="2200" step="100" value={elo} onChange={(event) => setElo(Number(event.target.value))} disabled={busy} />
+              <input id="elo-range" className="elo-range" type="range" min="1000" max="2200" step="100" value={elo} onChange={(event) => { const value = Number(event.target.value); setElo(value); requestMaia("suggest", game, { elo: value }); }} disabled={busy} />
               <div className="range-labels"><span>1.000</span><span>2.200</span></div>
 
               <div className="control-label style-label"><span>Spielstil</span></div>
@@ -435,7 +467,7 @@ function App() {
                     type="button"
                     key={value}
                     className={style === value ? "style-chip active" : "style-chip"}
-                    onClick={() => setStyle(value)}
+                    onClick={() => { setStyle(value); requestMaia("suggest", game, { style: value }); }}
                     disabled={busy}
                   >
                     {label}
