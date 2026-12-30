@@ -31,7 +31,7 @@ function App() {
   const [boardFlipped, setBoardFlipped] = useState(false);
   const [elo, setElo] = useState(1500);
   const [style, setStyle] = useState("Balanced");
-  const [status, setStatus] = useState("Ziehe beide Seiten selbst. Nach dem Gegnerzug klickst du auf „Antwort finden“.");
+  const [status, setStatus] = useState("Ziehe beide Seiten selbst. Maia2 schlägt nach jedem Zug automatisch eine Antwort vor.");
   const [modelStatus, setModelStatus] = useState("Noch nicht geladen");
   const [modelReady, setModelReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -253,6 +253,8 @@ function App() {
       setShowPgn(false);
       requestMaia("suggest", next);
     } catch {
+      setBusy(false);
+      requestIdRef.current += 1;
       setStatus("PGN konnte nicht gelesen werden. Bitte prüfe das Format.");
     }
   }
@@ -332,7 +334,7 @@ function App() {
           <div>
             <div className="eyebrow">MENSCHLICHE SCHACH-KI</div>
             <h1>Du gibst vor. <span>Maia2 antwortet.</span></h1>
-            <p>Spiele beide Seiten selbst nach. Maia2 zeigt dir danach passende Antworten für die aktuelle Stellung.</p>
+            <p>Spiele beide Seiten selbst nach. Maia2 schlägt nach jedem Zug genau einen passenden nächsten Zug vor.</p>
           </div>
           <div className="rating-badge">
             <span>MAIA2-STÄRKE</span>
@@ -386,7 +388,7 @@ function App() {
               <div className="panel-heading">
                 <div>
                   <span className="eyebrow">MAIA2-ANTWORT</span>
-                  <h2>Antwort finden</h2>
+                  <h2>Nächster Zug</h2>
                 </div>
                 <span className="sparkle">✦</span>
               </div>
@@ -431,7 +433,7 @@ function App() {
                 <div className="empty-analysis">
                   <div className="empty-icon">↗</div>
                   <strong>{game.isGameOver() ? "Partie beendet" : "Noch kein Vorschlag"}</strong>
-                  <span>{game.isGameOver() ? "Diese Stellung ist abgeschlossen." : "Ziehe eine Figur oder spiele per Klick. Maia2 schlägt automatisch den nächsten Zug vor."}</span>
+                  <span>{game.isGameOver() ? "Diese Stellung ist abgeschlossen." : "Ziehe eine Figur auf ihr Zielfeld. Alternativ: Figur anklicken und Zielfeld anklicken."}</span>
                 </div>
               )}
             </section>
