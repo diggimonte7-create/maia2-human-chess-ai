@@ -867,7 +867,7 @@ function App() {
                 </div>
                 <span className="sparkle">✦</span>
               </div>
-              <p className="panel-intro">Maia2 liefert mehrere menschliche Zugkandidaten. Stockfish prüft sie auf direkte taktische Widerlegungen; anschließend wird ein passender Zug ausgewählt.</p>
+              <p className="panel-intro">Maia2 liefert menschliche Zugkandidaten. Stockfish prüft sie und sucht zusätzlich nach einer starken taktischen Idee, ohne Maia2 als Haupt-Zugquelle zu ersetzen.</p>
               <button type="button" className="action-button secondary-action" onClick={suggestMoves} disabled={busy || game.isGameOver()}>
                 {busy ? "Maia2 berechnet …" : "Vorschlag neu berechnen"}
                 <span>↻</span>
@@ -897,7 +897,7 @@ function App() {
                       <strong>{visibleSuggestions[0].san}</strong>
                       <small>{visibleSuggestions[0].uci.slice(0, 2)} → {visibleSuggestions[0].uci.slice(2, 4)} · {visibleSuggestions[0].source === "stockfish" ? "taktischer Engine-Kandidat" : "Maia2-Kandidat"}</small>
                     </span>
-                    <span className="move-probability">{(visibleSuggestions[0].p * 100).toFixed(1)}<small>%</small></span>
+                    <span className="move-probability">{visibleSuggestions[0].source === "stockfish" ? "SF" : <>{(visibleSuggestions[0].p * 100).toFixed(1)}<small>%</small></>}</span>
                   </div>
                   <div className="probability-note">{visibleSuggestions[0].source === "stockfish" ? "Zusätzlicher Stockfish-Kandidat mit geringer Auswahlgewichtung; keine Maia2-Wahrscheinlichkeit." : lastThink?.engineCheck ? "Maia2-Wahrscheinlichkeit · Stockfish-Abstand zum besten geprüften Kandidaten: " + ((visibleSuggestions[0].engineLossCp || 0) / 100).toFixed(2) + " Bauern." : "Maia2-Wahrscheinlichkeit; die zusätzliche Stockfish-Prüfung war nicht verfügbar."}</div>
                   <button type="button" className="play-suggestion" onClick={playSuggestion} disabled={!activeSuggestion}>
