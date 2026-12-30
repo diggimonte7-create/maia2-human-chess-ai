@@ -253,11 +253,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .scan-message { margin: 9px 0 0; color: #91a9c7; font-size: 10px; line-height: 1.5; }
 .evaluation-card {
-  display: flex; align-items: center; gap: 15px; margin: 0 auto 13px; padding: 11px 14px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 9px; margin: 0 auto 13px; padding: 11px 14px;
   border: 1px solid #34547a; border-radius: 10px; background: #10213a;
 }
-.evaluation-bar { width: 10px; align-self: stretch; min-height: 48px; display: flex; overflow: hidden; border-radius: 8px; background: #e4eaf3; }
-.evaluation-bar span { display: block; max-width: 100%; min-height: 3%; align-self: flex-end; background: #263d5c; border-radius: 0 0 8px 8px; transition: height .25s ease, width .25s ease; }
+.evaluation-bar { width: 100%; height: 8px; display: flex; overflow: hidden; border-radius: 8px; background: #e4eaf3; }
+.evaluation-bar span { display: block; height: 100%; max-width: 100%; background: #263d5c; border-radius: 0 8px 8px 0; transition: width .25s ease; }
 .evaluation-copy { display: flex; flex-direction: column; align-items: flex-start; }
 .evaluation-copy .eyebrow { color: #8fc5ff; }
 .evaluation-copy strong { margin-top: 3px; color: #f0f7ff; font-size: 27px; line-height: 1.1; font-variant-numeric: tabular-nums; }
