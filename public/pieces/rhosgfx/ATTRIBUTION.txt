@@ -1,0 +1,7 @@
+Chess piece artwork: RhosGFX
+Source: https://github.com/lichess-org/lila/tree/master/public/piece/rhosgfx
+Artist: RhosGFX (https://rhosgfx.itch.io/)
+License: CC0 1.0 Public Domain Dedication
+License text: https://creativecommons.org/publicdomain/zero/1.0/
+
+These SVG assets are included as-is. The RhosGFX piece set is listed as CC0 1.0 in the Lichess repository's COPYING.md.
