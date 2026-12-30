@@ -475,7 +475,7 @@ function App() {
                 <span>Spielstärke</span>
                 <strong>{elo} ELO</strong>
               </label>
-              <input id="elo-range" className="elo-range" type="range" min="1000" max="2200" step="100" value={elo} onChange={(event) => setElo(Number(event.target.value))} disabled={busy} />
+              <input id="elo-range" className="elo-range" type="range" min="1000" max="2200" step="100" value={elo} onChange={(event) => setElo(Number(event.target.value))} onPointerUp={(event) => requestMaia("suggest", game, { elo: Number(event.currentTarget.value) })} onKeyUp={(event) => requestMaia("suggest", game, { elo: Number(event.currentTarget.value) })} disabled={busy} />
               <div className="range-labels"><span>1.000</span><span>2.200</span></div>
 
               <div className="control-label style-label"><span>Spielstil</span></div>
@@ -485,7 +485,7 @@ function App() {
                     type="button"
                     key={value}
                     className={style === value ? "style-chip active" : "style-chip"}
-                    onClick={() => setStyle(value)}
+                    onClick={() => { setStyle(value); requestMaia("suggest", game, { style: value }); }}
                     disabled={busy}
                   >
                     {label}
