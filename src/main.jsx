@@ -482,7 +482,7 @@ function App() {
               <div className="evaluation-rail" title={engineStatus}>
                 <div className="evaluation-score">{evaluationText}</div>
                 <div
-                  className="evaluation-bar-vertical"
+                  className={"evaluation-bar-vertical" + (boardFlipped ? " is-flipped" : "")}
                   role="meter"
                   aria-label="Stellungsbewertung für Weiß"
                   aria-valuemin={0}
